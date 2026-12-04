@@ -1,4 +1,4 @@
-               <!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
@@ -348,6 +348,8 @@
                   <option value="urgent">重要</option>
                 </select>
               </div>
+              <input id="quickTaskNotes" type="text" placeholder="小筆記 / 備註（選填，排入日曆會自動帶入）"
+                class="w-full px-2.5 py-1 text-[11px] border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-400 bg-slate-50/70 focus:bg-white transition" />
             </form>
 
             <div id="taskList" class="space-y-1.5 max-h-64 overflow-y-auto pr-0.5"></div>
@@ -995,6 +997,7 @@
       let pomoInterval = null;
       let draggedTaskId = null;
       let draggedMonthEventId = null;
+      let editingTaskNoteId = null;
       let suppressNextEventClick = false;
       let fbDb = null;
       let fbUnsubscribe = null;
@@ -1435,15 +1438,26 @@
 
         listEl.innerHTML = tasks.map(t => {
           const cat = CATEGORIES[t.category] || CATEGORIES.work;
+          const isEditingNote = editingTaskNoteId === t.id;
           return `
-            <div draggable="true" data-task-id="${t.id}"
+            <div draggable="${!isEditingNote}" data-task-id="${t.id}"
               class="task-card group flex items-start gap-2 p-2 rounded-xl border ${t.done ? 'bg-slate-50 border-slate-100 opacity-60' : 'bg-white border-slate-200 hover:border-indigo-300 shadow-2xs'} cursor-grab active:cursor-grabbing transition">
               <button type="button" data-toggle-task="${t.id}" class="mt-0.5 shrink-0 text-slate-400 hover:text-indigo-600">
                 <i data-lucide="${t.done ? 'check-circle-2' : 'circle'}" class="w-4 h-4 ${t.done ? 'text-emerald-500' : ''}"></i>
               </button>
               <div class="flex-1 min-w-0">
                 <div class="text-xs font-medium text-slate-800 truncate ${t.done ? 'line-through' : ''}">${escapeHtml(t.title)}</div>
-                <div class="flex items-center gap-1.5 mt-1">
+                ${isEditingNote ? `
+                  <form data-task-note-form="${t.id}" class="mt-1.5 space-y-1">
+                    <textarea data-task-note-input="${t.id}" rows="2" placeholder="輸入小筆記..."
+                      class="w-full px-2 py-1 text-[11px] border border-indigo-300 rounded-lg bg-white focus:outline-none resize-y">${escapeHtml(t.notes || '')}</textarea>
+                    <div class="flex items-center gap-1 justify-end">
+                      <button type="button" data-cancel-task-note="1" class="px-2 py-0.5 rounded text-[10px] text-slate-500 hover:bg-slate-100">取消</button>
+                      <button type="submit" class="px-2 py-0.5 rounded bg-indigo-600 text-white text-[10px] font-semibold">儲存筆記</button>
+                    </div>
+                  </form>
+                ` : (t.notes ? `<div class="text-[10px] text-slate-500 mt-1 whitespace-pre-line line-clamp-2 bg-slate-50 px-1.5 py-0.5 rounded border border-slate-100">${escapeHtml(t.notes)}</div>` : '')}
+                <div class="flex items-center gap-1.5 mt-1 flex-wrap">
                   <span class="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded ${cat.bg} ${cat.text} font-medium">
                     <span class="w-1.5 h-1.5 rounded-full ${cat.dot}"></span>${cat.label}
                   </span>
@@ -1456,6 +1470,10 @@
                   class="px-1.5 py-1 rounded-md text-[10px] font-semibold bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition">
                   排空檔
                 </button>` : ''}
+                <button type="button" data-edit-task-note="${t.id}" title="編輯小筆記"
+                  class="p-1 rounded-md text-slate-300 hover:text-indigo-600 ${t.notes ? 'text-indigo-500' : 'opacity-0 group-hover:opacity-100'} transition">
+                  <i data-lucide="notebook-pen" class="w-3.5 h-3.5"></i>
+                </button>
                 <button type="button" data-delete-task="${t.id}" title="刪除"
                   class="p-1 rounded-md text-slate-300 hover:text-rose-500 opacity-0 group-hover:opacity-100 transition">
                   <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
@@ -2292,6 +2310,7 @@
               title: task.title,
               category: task.category,
               duration: task.duration,
+              notes: task.notes || '',
               date: best.date,
               start: startStr,
               end: endStr,
@@ -3298,7 +3317,7 @@
               owner: state.currentUser,
               location: '',
               attendees: '',
-              notes: `AI 建議排程：${s.reason}`,
+              notes: s.notes ? `${s.notes}\n（AI 建議排程：${s.reason}）` : `AI 建議排程：${s.reason}`,
               completed: false
             });
             const t = state.tasks.find(x => x.id === s.taskId);
@@ -3507,17 +3526,21 @@
         document.getElementById('quickTaskForm').addEventListener('submit', (e) => {
           e.preventDefault();
           const input = document.getElementById('quickTaskInput');
+          const notesInp = document.getElementById('quickTaskNotes');
           const title = input.value.trim();
           if (!title) return;
+          const notes = notesInp ? notesInp.value.trim() : '';
           state.tasks.unshift({
             id: generateId(),
             title,
             duration: Number(document.getElementById('quickTaskDuration').value) || 60,
             category: document.getElementById('quickTaskCategory').value || 'work',
             owner: state.currentUser,
+            notes,
             done: false
           });
           input.value = '';
+          if (notesInp) notesInp.value = '';
           saveState();
           render();
           showToast('已加入待辦任務箱', 'success');
@@ -3539,6 +3562,21 @@
             render();
             return;
           }
+          const editNoteBtn = e.target.closest('[data-edit-task-note]');
+          if (editNoteBtn) {
+            editingTaskNoteId = editNoteBtn.dataset.editTaskNote;
+            renderTaskList();
+            if (window.lucide) window.lucide.createIcons();
+            const ta = taskListEl.querySelector('[data-task-note-input]');
+            if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+            return;
+          }
+          if (e.target.closest('[data-cancel-task-note]')) {
+            editingTaskNoteId = null;
+            renderTaskList();
+            if (window.lucide) window.lucide.createIcons();
+            return;
+          }
           const schedBtn = e.target.closest('[data-schedule-task]');
           if (schedBtn) {
             const t = state.tasks.find(x => x.id === schedBtn.dataset.scheduleTask);
@@ -3557,13 +3595,30 @@
               category: t.category,
               owner: t.owner || state.currentUser,
               location: '',
-              notes: '由待辦任務箱自動排程',
+              notes: t.notes ? t.notes : '由待辦任務箱自動排程',
               completed: false
             });
             t.done = true;
             saveState();
             render();
             showToast(`已自動排入 ${state.selectedDate} ${slot.start}-${slot.end}`, 'success');
+          }
+        });
+
+        taskListEl.addEventListener('submit', (e) => {
+          const form = e.target.closest('[data-task-note-form]');
+          if (!form) return;
+          e.preventDefault();
+          const tId = form.dataset.taskNoteForm;
+          const inp = form.querySelector('[data-task-note-input]');
+          const t = state.tasks.find(x => x.id === tId);
+          if (t && inp) {
+            t.notes = inp.value.trim();
+            editingTaskNoteId = null;
+            saveState();
+            renderTaskList();
+            if (window.lucide) window.lucide.createIcons();
+            showToast('已更新待辦小筆記', 'success');
           }
         });
 
@@ -3782,7 +3837,7 @@
             category: t.category,
             owner: t.owner || state.currentUser,
             location: '',
-            notes: '拖曳自待辦任務箱',
+            notes: t.notes ? t.notes : '拖曳自待辦任務箱',
             completed: false
           });
           t.done = true;
