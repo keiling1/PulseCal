@@ -981,6 +981,8 @@
 
       let pomoInterval = null;
       let draggedTaskId = null;
+      let draggedMonthEventId = null;
+      let suppressNextEventClick = false;
       let fbDb = null;
       let fbUnsubscribe = null;
       let fbConnected = false;
@@ -1534,9 +1536,10 @@
             const multi = isMultiDay(ev);
             const timeLabel = multi ? `跨日 ${ev.date.slice(5)}~${getEventEndDate(ev).slice(5)}` : `${ev.start} - ${ev.end}`;
 
+            const canResizeHere = !multi || dStr === getEventEndDate(ev);
             return `
-              <div data-edit-event="${ev.id}" style="top:${top}px; height:${height}px"
-                class="absolute left-1 right-1 z-10 rounded-lg border ${cat.bg} ${cat.border} ${cat.text} px-2 py-1 overflow-hidden shadow-2xs hover:shadow-md cursor-pointer transition ${ev.completed ? 'opacity-60' : ''}">
+              <div data-edit-event="${ev.id}" data-week-ev="${ev.id}" data-ev-date="${dStr}" style="top:${top}px; height:${height}px; touch-action:none"
+                class="group absolute left-1 right-1 z-10 rounded-lg border ${cat.bg} ${cat.border} ${cat.text} px-2 py-1 overflow-hidden shadow-2xs hover:shadow-md cursor-grab active:cursor-grabbing select-none transition ${ev.completed ? 'opacity-60' : ''}">
                 <div class="flex items-center justify-between gap-1">
                   <span class="text-[11px] font-bold truncate ${ev.completed ? 'line-through' : ''}">${escapeHtml(ev.title)}</span>
                   <div class="flex items-center gap-1 shrink-0">
@@ -1546,13 +1549,17 @@
                     </button>
                   </div>
                 </div>
-                ${height >= 38 ? `<div class="text-[10px] opacity-80 truncate flex items-center gap-1"><span>${timeLabel}</span>${ev.notes ? '<i data-lucide="notebook-pen" class="w-3 h-3 shrink-0 opacity-80" title="有會議筆記"></i>' : ''}</div>` : ''}
+                ${height >= 38 ? `<div data-ev-timelabel class="text-[10px] opacity-80 truncate flex items-center gap-1"><span>${timeLabel}</span>${ev.notes ? '<i data-lucide="notebook-pen" class="w-3 h-3 shrink-0 opacity-80" title="有會議筆記"></i>' : ''}</div>` : ''}
+                ${canResizeHere ? `<div data-resize-ev="${ev.id}" title="拖曳調整結束時間"
+                  class="absolute bottom-0 left-0 right-0 h-2 cursor-ns-resize flex items-center justify-center opacity-0 group-hover:opacity-100 transition">
+                  <span class="w-6 h-0.5 rounded-full bg-current opacity-50"></span>
+                </div>` : ''}
               </div>
             `;
           }).join('');
 
           return `
-            <div class="relative border-l border-slate-200 ${isToday ? 'bg-indigo-50/15' : ''}" style="height:${totalHeight}px">
+            <div data-day-col="${dStr}" class="week-day-col relative border-l border-slate-200 ${isToday ? 'bg-indigo-50/15' : ''}" style="height:${totalHeight}px">
               ${slotsHtml}
               ${isToday && showNowLine ? `<div style="top:${nowTop}px" class="absolute left-0 right-0 z-20 pointer-events-none flex items-center">
                 <span class="w-2 h-2 rounded-full bg-rose-500 -ml-1"></span>
@@ -1622,8 +1629,8 @@
             const multi = isMultiDay(ev);
             const prefix = multi ? (dStr === ev.date ? `起 ${ev.start}` : dStr === getEventEndDate(ev) ? `迄 ${ev.end}` : '跨日') : ev.start;
             return `
-              <div data-edit-event="${ev.id}"
-                class="px-1.5 py-0.5 rounded text-[11px] font-medium truncate cursor-pointer ${cat.bg} ${cat.text} border ${cat.border} ${ev.completed ? 'line-through opacity-60' : ''}">
+              <div draggable="true" data-drag-month-ev="${ev.id}" data-edit-event="${ev.id}"
+                class="px-1.5 py-0.5 rounded text-[11px] font-medium truncate cursor-grab active:cursor-grabbing ${cat.bg} ${cat.text} border ${cat.border} ${ev.completed ? 'line-through opacity-60' : ''}">
                 <span class="font-semibold">${prefix}</span> ${ev.owner ? `<span class="text-[9px] px-1 rounded bg-white/80 font-bold mr-0.5">${escapeHtml(ev.owner)}</span>` : ''}${escapeHtml(ev.title)}
               </div>
             `;
@@ -3589,6 +3596,10 @@
           const editEv = e.target.closest('[data-edit-event]');
           if (editEv) {
             e.stopPropagation();
+            if (suppressNextEventClick) {
+              suppressNextEventClick = false;
+              return;
+            }
             openEventModal({ id: editEv.dataset.editEvent });
             return;
           }
@@ -3677,18 +3688,55 @@
           }
         });
 
-        // Week Drag & Drop from Task Inbox
+        // Month View: Drag Event Pill to Another Day
+        mainEl.addEventListener('dragstart', (e) => {
+          const pill = e.target.closest('[data-drag-month-ev]');
+          if (!pill) return;
+          draggedMonthEventId = pill.dataset.dragMonthEv;
+          e.dataTransfer.setData('text/plain', 'month_ev:' + draggedMonthEventId);
+        });
+
+        // Week Drag & Drop from Task Inbox + Month Drag & Drop
         mainEl.addEventListener('dragover', (e) => {
           const slot = e.target.closest('.week-slot');
-          if (!slot) return;
-          e.preventDefault();
-          slot.classList.add('drag-over-slot');
+          if (slot) {
+            e.preventDefault();
+            slot.classList.add('drag-over-slot');
+            return;
+          }
+          const monthCell = e.target.closest('[data-month-day]');
+          if (monthCell && draggedMonthEventId) {
+            e.preventDefault();
+            monthCell.classList.add('drag-over-slot');
+          }
         });
         mainEl.addEventListener('dragleave', (e) => {
           const slot = e.target.closest('.week-slot');
           if (slot) slot.classList.remove('drag-over-slot');
+          const monthCell = e.target.closest('[data-month-day]');
+          if (monthCell) monthCell.classList.remove('drag-over-slot');
         });
         mainEl.addEventListener('drop', (e) => {
+          const monthCell = e.target.closest('[data-month-day]');
+          if (monthCell && draggedMonthEventId) {
+            e.preventDefault();
+            monthCell.classList.remove('drag-over-slot');
+            const ev = state.events.find(x => x.id === draggedMonthEventId);
+            draggedMonthEventId = null;
+            if (!ev) return;
+            const targetDate = monthCell.dataset.monthDay;
+            if (targetDate && targetDate !== ev.date) {
+              const spanDays = Math.max(0, Math.round((parseDateStr(getEventEndDate(ev)) - parseDateStr(ev.date)) / 86400000));
+              ev.date = targetDate;
+              ev.endDate = formatDateStr(addDays(parseDateStr(targetDate), spanDays));
+              state.selectedDate = targetDate;
+              saveState();
+              render();
+              showToast(`已將「${ev.title}」移至 ${targetDate}`, 'success');
+            }
+            return;
+          }
+
           const slot = e.target.closest('.week-slot');
           if (!slot) return;
           e.preventDefault();
@@ -3716,6 +3764,150 @@
           saveState();
           render();
           showToast(`已排入「${t.title}」(${minutesToTime(startM)}-${minutesToTime(endM)})`, 'success');
+        });
+
+        // Week View: Pointer Drag (Move Date/Time) & Resize (Adjust End Time)
+        let weekOp = null;
+        mainEl.addEventListener('pointerdown', (e) => {
+          if (e.button !== 0 && e.pointerType === 'mouse') return;
+          if (e.target.closest('[data-toggle-ev]')) return;
+
+          const resizeHandle = e.target.closest('[data-resize-ev]');
+          const weekCard = e.target.closest('[data-week-ev]');
+          if (!weekCard) return;
+
+          const evId = (resizeHandle ? resizeHandle.dataset.resizeEv : weekCard.dataset.weekEv);
+          const ev = state.events.find(x => x.id === evId);
+          if (!ev) return;
+
+          const mode = resizeHandle ? 'resize' : 'move';
+          const origStartMins = timeToMinutes(ev.start);
+          const origEndMins = timeToMinutes(ev.end);
+          const spanDays = Math.max(0, Math.round((parseDateStr(getEventEndDate(ev)) - parseDateStr(ev.date)) / 86400000));
+          const durMins = Math.max(15, origEndMins - origStartMins);
+
+          weekOp = {
+            mode,
+            ev,
+            card: weekCard,
+            startX: e.clientX,
+            startY: e.clientY,
+            origTop: parseFloat(weekCard.style.top) || 0,
+            origHeight: parseFloat(weekCard.style.height) || 24,
+            origDate: ev.date,
+            origStartMins,
+            origEndMins,
+            durMins,
+            spanDays,
+            active: false,
+            previewEl: null,
+            targetDate: ev.date,
+            targetStartMins: origStartMins,
+            targetEndMins: origEndMins
+          };
+          if (mode === 'resize') {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        });
+
+        window.addEventListener('pointermove', (e) => {
+          if (!weekOp) return;
+          const dx = e.clientX - weekOp.startX;
+          const dy = e.clientY - weekOp.startY;
+          if (!weekOp.active && Math.hypot(dx, dy) < 5) return;
+
+          if (!weekOp.active) {
+            weekOp.active = true;
+            suppressNextEventClick = true;
+            if (weekOp.mode === 'move') {
+              weekOp.card.style.opacity = '0.35';
+              const p = document.createElement('div');
+              p.className = 'absolute left-1 right-1 z-30 rounded-lg border-2 border-dashed border-indigo-500 bg-indigo-500/20 text-indigo-900 px-2 py-1 text-[10px] font-bold pointer-events-none shadow-sm';
+              weekOp.previewEl = p;
+            }
+          }
+
+          const stepPx = HOUR_HEIGHT / 4; // 15 min = 14px
+          if (weekOp.mode === 'resize') {
+            const deltaSteps = Math.round(dy / stepPx);
+            const minEnd = weekOp.spanDays > 0 ? 15 : weekOp.origStartMins + 15;
+            const newEndMins = Math.max(minEnd, Math.min(23 * 60 + 59, weekOp.origEndMins + deltaSteps * 15));
+            weekOp.targetEndMins = newEndMins;
+            const baseStart = weekOp.spanDays > 0 ? Math.max(START_HOUR * 60, 0) : Math.max(START_HOUR * 60, weekOp.origStartMins);
+            const newHeight = Math.max(24, ((Math.min((END_HOUR + 1) * 60, newEndMins) - baseStart) / 60) * HOUR_HEIGHT - 2);
+            weekOp.card.style.height = newHeight + 'px';
+            const lbl = weekOp.card.querySelector('[data-ev-timelabel] span');
+            if (lbl) lbl.textContent = weekOp.spanDays > 0 ? `迄 ${minutesToTime(newEndMins)}` : `${weekOp.ev.start} - ${minutesToTime(newEndMins)}`;
+          } else {
+            const cols = Array.from(mainEl.querySelectorAll('.week-day-col'));
+            let hitCol = null;
+            for (const c of cols) {
+              const r = c.getBoundingClientRect();
+              if (e.clientX >= r.left && e.clientX <= r.right) {
+                hitCol = c;
+                break;
+              }
+            }
+            if (!hitCol && cols.length) {
+              const firstR = cols[0].getBoundingClientRect();
+              hitCol = e.clientX < firstR.left ? cols[0] : cols[cols.length - 1];
+            }
+            if (hitCol) {
+              const r = hitCol.getBoundingClientRect();
+              const relY = e.clientY - r.top - (weekOp.origHeight / 2);
+              const snappedFromStart = Math.round(relY / stepPx) * 15;
+              const maxStart = weekOp.spanDays > 0 ? 23 * 60 + 45 : (24 * 60 - weekOp.durMins);
+              const newStartMins = Math.max(START_HOUR * 60, Math.min(maxStart, START_HOUR * 60 + snappedFromStart));
+              const newEndMins = weekOp.spanDays > 0 ? weekOp.origEndMins : Math.min(23 * 60 + 59, newStartMins + weekOp.durMins);
+
+              weekOp.targetDate = hitCol.dataset.dayCol;
+              weekOp.targetStartMins = newStartMins;
+              weekOp.targetEndMins = newEndMins;
+
+              if (weekOp.previewEl.parentElement !== hitCol) hitCol.appendChild(weekOp.previewEl);
+              weekOp.previewEl.style.top = (((newStartMins - START_HOUR * 60) / 60) * HOUR_HEIGHT) + 'px';
+              weekOp.previewEl.style.height = weekOp.origHeight + 'px';
+              weekOp.previewEl.textContent = `${weekOp.ev.title} (${minutesToTime(newStartMins)}-${minutesToTime(newEndMins)})`;
+            }
+          }
+        });
+
+        window.addEventListener('pointerup', () => {
+          if (!weekOp) return;
+          const op = weekOp;
+          weekOp = null;
+
+          if (!op.active) return;
+          if (op.previewEl && op.previewEl.parentElement) op.previewEl.remove();
+          op.card.style.opacity = '';
+
+          if (op.mode === 'resize') {
+            if (op.targetEndMins !== op.origEndMins) {
+              op.ev.end = minutesToTime(op.targetEndMins);
+              saveState();
+              render();
+              showToast(`已調整「${op.ev.title}」結束時間至 ${op.ev.end}`, 'success');
+            } else {
+              render();
+            }
+          } else {
+            const newStartStr = minutesToTime(op.targetStartMins);
+            const newEndStr = minutesToTime(op.targetEndMins);
+            if (op.targetDate !== op.origDate || newStartStr !== op.ev.start) {
+              op.ev.date = op.targetDate;
+              op.ev.endDate = formatDateStr(addDays(parseDateStr(op.targetDate), op.spanDays));
+              op.ev.start = newStartStr;
+              op.ev.end = newEndStr;
+              state.selectedDate = op.targetDate;
+              saveState();
+              render();
+              showToast(`已將「${op.ev.title}」移至 ${op.targetDate} ${newStartStr}-${newEndStr}`, 'success');
+            } else {
+              render();
+            }
+          }
+          setTimeout(() => { suppressNextEventClick = false; }, 50);
         });
 
         // Modal bindings
