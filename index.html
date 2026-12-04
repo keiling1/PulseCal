@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+               <!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
@@ -525,6 +525,19 @@
                 提取待辦到任務箱
               </button>
             </div>
+          </div>
+        </div>
+
+        <div id="evCopyRoomBox" class="hidden p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+          <span class="text-[11px] font-semibold text-slate-700 flex items-center gap-1">
+            <i data-lucide="send" class="w-3.5 h-3.5 text-emerald-600"></i>
+            複製到其他行事曆空間：
+          </span>
+          <div class="flex items-center gap-1.5 flex-1 justify-end min-w-[180px]">
+            <select id="evCopyRoomSelect" class="px-2 py-1 text-xs border border-slate-200 rounded-lg bg-white text-slate-700 max-w-[180px] truncate"></select>
+            <button type="button" id="btnCopyToRoom" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold shrink-0 transition">
+              複製過去
+            </button>
           </div>
         </div>
 
@@ -1899,6 +1912,19 @@
         } else {
           delBtn.classList.add('hidden');
           dupBtn.classList.add('hidden');
+        }
+
+        const copyRoomBox = document.getElementById('evCopyRoomBox');
+        const copyRoomSel = document.getElementById('evCopyRoomSelect');
+        if (copyRoomBox && copyRoomSel) {
+          const curFb = getSavedFbSettings();
+          const otherRooms = getSavedFbRooms().filter(r => !curFb || !fbConnected || r.roomId !== curFb.roomId || r.config?.projectId !== curFb.config?.projectId);
+          if (otherRooms.length > 0) {
+            copyRoomSel.innerHTML = otherRooms.map(r => `<option value="${escapeHtml(r.roomId)}">${escapeHtml(r.label)} (${escapeHtml(r.roomId)})</option>`).join('');
+            copyRoomBox.classList.remove('hidden');
+          } else {
+            copyRoomBox.classList.add('hidden');
+          }
         }
 
         checkModalConflict();
@@ -4066,6 +4092,78 @@
           render();
           openEventModal({ id: newId });
           showToast(`已複製行程到 ${nextDate}，可直接微調日期或時間`, 'success');
+        });
+
+        document.getElementById('btnCopyToRoom').addEventListener('click', async () => {
+          const title = document.getElementById('evTitle').value.trim();
+          const date = document.getElementById('evDate').value;
+          const endDate = document.getElementById('evEndDate').value || date;
+          if (!title || !date) {
+            showToast('請先填寫行程標題與日期', 'warning');
+            return;
+          }
+          const targetRoomId = document.getElementById('evCopyRoomSelect').value;
+          const targetRoom = getSavedFbRooms().find(r => r.roomId === targetRoomId);
+          if (!targetRoom || !targetRoom.config) return;
+          if (typeof window.firebase === 'undefined') {
+            showToast('Firebase SDK 尚未載入，請檢查網路', 'warning');
+            return;
+          }
+
+          const copiedEv = {
+            id: generateId(),
+            title,
+            date,
+            endDate,
+            start: document.getElementById('evStart').value,
+            end: document.getElementById('evEnd').value,
+            category: document.getElementById('evCategory').value,
+            owner: document.getElementById('evOwner').value || state.currentUser,
+            reminder: Number(document.getElementById('evReminder').value),
+            location: document.getElementById('evLocation').value.trim(),
+            attendees: document.getElementById('evAttendees').value.trim(),
+            notes: document.getElementById('evNotes').value.trim(),
+            completed: false
+          };
+
+          const btn = document.getElementById('btnCopyToRoom');
+          const origText = btn.textContent;
+          btn.disabled = true;
+          btn.textContent = '複製中...';
+          let tempApp = null;
+          try {
+            const curFb = getSavedFbSettings();
+            let targetDb = null;
+            if (fbConnected && fbDb && curFb?.config?.projectId === targetRoom.config.projectId) {
+              targetDb = fbDb;
+            } else {
+              tempApp = window.firebase.initializeApp(targetRoom.config, 'copy_tmp_' + Date.now());
+              targetDb = tempApp.firestore();
+            }
+            const docRef = targetDb.collection('pulsecal_rooms').doc(targetRoom.roomId);
+            const snap = await docRef.get();
+            if (snap.exists) {
+              const existingEvents = Array.isArray(snap.data().events) ? snap.data().events : [];
+              await docRef.set({ events: [...existingEvents, copiedEv], updatedAt: Date.now() }, { merge: true });
+            } else {
+              await docRef.set({
+                events: [copiedEv],
+                tasks: [],
+                top3: state.top3,
+                members: state.members,
+                updatedAt: Date.now()
+              });
+            }
+            showToast(`已成功將「${title}」複製到「${targetRoom.label}」！`, 'success');
+          } catch (err) {
+            showToast('複製失敗：請確認目標空間的 Firestore 權限設定', 'warning');
+          } finally {
+            if (tempApp) {
+              try { await tempApp.delete(); } catch (e) {}
+            }
+            btn.disabled = false;
+            btn.textContent = origText;
+          }
         });
 
         document.getElementById('btnDeleteEvent').addEventListener('click', () => {
