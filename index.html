@@ -106,7 +106,7 @@
             <button id="btnUserMenu" type="button" title="切換或新增使用者"
               class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-800 text-xs font-semibold transition">
               <i data-lucide="user" class="w-3.5 h-3.5 text-indigo-600"></i>
-              <span id="currentUserLabel" class="max-w-[72px] truncate">Alex</span>
+              <span id="currentUserLabel" class="max-w-[72px] truncate">Farrah</span>
             </button>
             <div id="userDropdown" class="hidden absolute left-0 mt-1.5 w-64 bg-white rounded-xl shadow-lg border border-slate-200 p-3 z-50 text-xs space-y-2.5">
               <div class="font-bold text-slate-800 flex items-center justify-between">
@@ -700,7 +700,7 @@
 
       <div class="p-5 space-y-4 overflow-y-auto text-xs">
         <div id="fbStatusBanner" class="px-3 py-2.5 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-between">
-          <span>目前狀態：<strong id="fbStatusText">未連線（local storage）</strong></span>
+          <span>目前狀態：<strong id="fbStatusText">未連線（單機儲存）</strong></span>
         </div>
 
         <!-- Quick Workspace Switcher -->
@@ -830,6 +830,19 @@
       const STORAGE_KEY = 'pulsecal_state_v1';
       const FB_STORAGE_KEY = 'pulsecal_firebase_cfg_v1';
       const FB_ROOMS_KEY = 'pulsecal_firebase_rooms_v1';
+      const FB_DISCONNECT_KEY = 'pulsecal_fb_manual_disconnect_v1';
+      const DEFAULT_FIREBASE_CONFIG = {
+        apiKey: "AIzaSyDfFDOsuWMclPuVUGkJMuVRZJe-bzyeFUg",
+        authDomain: "pulsecal-team.firebaseapp.com",
+        projectId: "pulsecal-team",
+        storageBucket: "pulsecal-team.firebasestorage.app",
+        messagingSenderId: "717220541863",
+        appId: "1:717220541863:web:e0d506e98fb2e292a53282"
+      };
+      const DEFAULT_FB_ROOMS = [
+        { label: '家庭行事曆', roomId: 'family-calendar', config: DEFAULT_FIREBASE_CONFIG },
+        { label: '個人行事曆', roomId: 'personal-farrah', config: DEFAULT_FIREBASE_CONFIG }
+      ];
       const CATEGORIES = {
         work:     { label: '工作', bg: 'bg-indigo-50',  border: 'border-indigo-200', text: 'text-indigo-700',  dot: 'bg-indigo-500',  solid: 'bg-indigo-600' },
         personal: { label: '個人', bg: 'bg-emerald-50', border: 'border-emerald-200', text: 'text-emerald-700', dot: 'bg-emerald-500', solid: 'bg-emerald-600' },
@@ -928,143 +941,11 @@
           .replace(/'/g, '&#39;');
       }
 
-      // --- Initial Sample Data (Relative to Today) ---
+      // --- Initial Data (No sample events) ---
       function createDefaultData() {
-        const today = new Date();
-        const t0 = formatDateStr(today);
-        const t1 = formatDateStr(addDays(today, 1));
-        const t2 = formatDateStr(addDays(today, 2));
-        const tm1 = formatDateStr(addDays(today, -1));
-        const tm7 = formatDateStr(addDays(today, -7));
-        const tm3 = formatDateStr(addDays(today, -3));
-
         return {
-          events: [
-            {
-              id: generateId(),
-              title: '每日晨間規劃與信件清理',
-              owner: 'Alex',
-              date: t0,
-              start: '09:00',
-              end: '09:30',
-              category: 'work',
-              location: '辦公桌',
-              notes: '檢視今日三大重點與急件',
-              completed: true
-            },
-            {
-              id: generateId(),
-              title: '深度工作：季度專案提案',
-              owner: 'Alex',
-              date: t0,
-              start: '10:00',
-              end: '11:30',
-              category: 'urgent',
-              location: '專注模式',
-              notes: '完成架構圖與第一版草稿',
-              completed: false
-            },
-            {
-              id: generateId(),
-              title: '團隊設計同步會議',
-              owner: 'Mia',
-              date: t0,
-              start: '14:00',
-              end: '15:00',
-              category: 'work',
-              location: '3F 會議室 B',
-              attendees: '設計團隊、PM',
-              notes: '[14:05] 確認新版時間軸間距與配色\n★ 決議：週五前完成互動原型\n- [ ] 寄出設計評審會議紀錄',
-              completed: false
-            },
-            {
-              id: generateId(),
-              title: '跑步與核心訓練',
-              owner: 'Alex',
-              date: t0,
-              start: '18:30',
-              end: '19:30',
-              category: 'health',
-              location: '大安森林公園',
-              notes: '慢跑 5 公里',
-              completed: false
-            },
-            {
-              id: generateId(),
-              title: '技術文章閱讀與筆記',
-              owner: 'Kevin',
-              date: t1,
-              start: '09:30',
-              end: '10:30',
-              category: 'learning',
-              location: '書房',
-              notes: '整理系統設計摘要',
-              completed: false
-            },
-            {
-              id: generateId(),
-              title: '牙科定期檢查',
-              date: t1,
-              start: '15:30',
-              end: '16:30',
-              category: 'personal',
-              location: '仁愛路牙醫診所',
-              notes: '記得帶健保卡',
-              completed: false
-            },
-            {
-              id: generateId(),
-              title: '週末採買與備餐',
-              date: t2,
-              start: '11:00',
-              end: '12:30',
-              category: 'personal',
-              location: '生鮮超市',
-              notes: '牛奶、雞胸肉、青菜、咖啡豆',
-              completed: false
-            },
-            {
-              id: generateId(),
-              title: '週報回顧與整理',
-              date: tm1,
-              start: '16:00',
-              end: '17:00',
-              category: 'work',
-              location: '線上',
-              notes: '彙整本週交付成果',
-              completed: true
-            },
-            {
-              id: generateId(),
-              title: '團隊設計同步會議',
-              date: tm7,
-              start: '14:00',
-              end: '15:00',
-              category: 'work',
-              location: '3F 會議室 B',
-              attendees: '設計團隊、PM',
-              notes: '[14:10] 討論新版行事曆資訊架構\n★ 決議：採用左側任務箱 + 右側週時間軸雙欄設計\n- [✓] 繪製首頁線框稿',
-              completed: true
-            },
-            {
-              id: generateId(),
-              title: '團隊設計同步會議',
-              date: tm3,
-              start: '14:00',
-              end: '15:00',
-              category: 'work',
-              location: '線上 Google Meet',
-              attendees: '設計團隊、PM、前端工程師',
-              notes: '[14:15] 檢視拖拽排程與會議筆記互動\n★ 決議：加上一鍵插入時間戳記與待辦提取\n- [ ] 測試手機版側邊欄收合流暢度',
-              completed: true
-            }
-          ],
-          tasks: [
-            { id: generateId(), title: '回覆客戶報價單', duration: 30, category: 'urgent', owner: 'Alex', done: false },
-            { id: generateId(), title: '整理下週簡報大綱', duration: 60, category: 'work', owner: 'Mia', done: false },
-            { id: generateId(), title: '預約下個月健康檢查', duration: 30, category: 'health', done: false },
-            { id: generateId(), title: '練習英文口說 45 分鐘', duration: 45, category: 'learning', done: false }
-          ],
+          events: [],
+          tasks: [],
           top3: [
             { id: generateId(), text: '確認明天行程和工作清單', done: false },
             { id: generateId(), text: '跟家人聯繫', done: false },
@@ -1200,10 +1081,14 @@
       function getSavedFbRooms() {
         try {
           const raw = localStorage.getItem(FB_ROOMS_KEY);
-          const arr = raw ? JSON.parse(raw) : [];
-          return Array.isArray(arr) ? arr : [];
+          if (raw) {
+            const arr = JSON.parse(raw);
+            if (Array.isArray(arr) && arr.length > 0) return arr;
+          }
+          localStorage.setItem(FB_ROOMS_KEY, JSON.stringify(DEFAULT_FB_ROOMS));
+          return [...DEFAULT_FB_ROOMS];
         } catch (e) {
-          return [];
+          return [...DEFAULT_FB_ROOMS];
         }
       }
 
@@ -1271,7 +1156,7 @@
         } else {
           if (btn) btn.className = 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-semibold transition';
           if (iconWrap) iconWrap.innerHTML = '<i data-lucide="cloud-off" class="w-3.5 h-3.5 text-slate-400"></i>';
-          if (label) label.textContent = errText ? '連線失敗' : '單機模式';
+          if (label) label.textContent = errText ? '連線失敗' : '同步設定';
           if (banner) banner.className = errText
             ? 'px-3 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 flex items-center justify-between'
             : 'px-3 py-2.5 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-between';
@@ -1304,7 +1189,10 @@
         }
         fbConnected = false;
         fbDb = null;
-        try { localStorage.removeItem(FB_STORAGE_KEY); } catch (e) {}
+        try {
+          localStorage.removeItem(FB_STORAGE_KEY);
+          localStorage.setItem(FB_DISCONNECT_KEY, '1');
+        } catch (e) {}
         updateCloudSyncUI(false);
         if (!silent) showToast('已中斷 Firebase 同步，切回單機模式', 'info');
       }
@@ -1333,6 +1221,7 @@
               events: state.events,
               tasks: state.tasks,
               top3: state.top3,
+              members: state.members,
               updatedAt: Date.now()
             });
           } else {
@@ -1354,6 +1243,7 @@
             if (Array.isArray(remote.events)) state.events = remote.events;
             if (Array.isArray(remote.tasks)) state.tasks = remote.tasks;
             if (Array.isArray(remote.top3)) state.top3 = remote.top3;
+            if (Array.isArray(remote.members) && remote.members.length) state.members = remote.members;
             saveState();
             render();
             isApplyingRemoteUpdate = false;
@@ -1366,6 +1256,7 @@
           const cleanLabel = (roomLabel || '').trim() || roomId;
           try {
             localStorage.setItem(FB_STORAGE_KEY, JSON.stringify({ config, roomId, roomLabel: cleanLabel }));
+            localStorage.removeItem(FB_DISCONNECT_KEY);
           } catch (e) {}
           saveFbRoomPreset(cleanLabel, roomId, config);
           updateCloudSyncUI(true, roomId, '', cleanLabel);
@@ -3482,9 +3373,9 @@
         const fbModal = document.getElementById('firebaseModal');
         document.getElementById('btnCloudSync').addEventListener('click', () => {
           const saved = getSavedFbSettings();
-          document.getElementById('fbRoomLabel').value = saved?.roomLabel || '';
+          document.getElementById('fbRoomLabel').value = saved?.roomLabel || '家庭行事曆';
           document.getElementById('fbRoomId').value = saved?.roomId || 'family-calendar';
-          document.getElementById('fbConfigInput').value = saved?.config ? JSON.stringify(saved.config, null, 2) : '';
+          document.getElementById('fbConfigInput').value = JSON.stringify(saved?.config || DEFAULT_FIREBASE_CONFIG, null, 2);
           updateCloudSyncUI(fbConnected, saved?.roomId || '', '', saved?.roomLabel || '');
           renderSavedFbRooms();
           fbModal.classList.remove('hidden');
@@ -4119,8 +4010,12 @@
       checkUpcomingReminders();
       setInterval(checkUpcomingReminders, 20000);
       const savedFb = getSavedFbSettings();
+      let isManualDisc = false;
+      try { isManualDisc = localStorage.getItem(FB_DISCONNECT_KEY) === '1'; } catch (e) {}
       if (savedFb && savedFb.config && savedFb.roomId) {
         connectToFirebase(savedFb.config, savedFb.roomId, true, savedFb.roomLabel || '');
+      } else if (!isManualDisc) {
+        connectToFirebase(DEFAULT_FIREBASE_CONFIG, 'family-calendar', true, '家庭行事曆');
       }
     })();
   </script>
