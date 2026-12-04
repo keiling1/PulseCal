@@ -954,15 +954,24 @@
       }
 
       // --- Initial Data (No sample events) ---
+      const DEFAULT_TOP3_TEXTS = [
+        '確認明天行程和工作清單',
+        '跟家人聯繫',
+        '確認今天工作進度'
+      ];
+
+      function buildTop3FromDefaults(defaultsList) {
+        const list = (Array.isArray(defaultsList) && defaultsList.length) ? defaultsList : DEFAULT_TOP3_TEXTS;
+        return list.slice(0, 3).map(text => ({ id: generateId(), text: String(text || ''), done: false }));
+      }
+
       function createDefaultData() {
         return {
           events: [],
           tasks: [],
-          top3: [
-            { id: generateId(), text: '確認明天行程和工作清單', done: false },
-            { id: generateId(), text: '跟家人聯繫', done: false },
-            { id: generateId(), text: '確認今天工作進度', done: false }
-          ]
+          top3Defaults: DEFAULT_TOP3_TEXTS.slice(),
+          top3Date: toDateKey(new Date()),
+          top3: buildTop3FromDefaults(DEFAULT_TOP3_TEXTS)
         };
       }
 
@@ -979,6 +988,8 @@
         visibleCategories: { work: true, personal: true, health: true, learning: true, urgent: true },
         events: [],
         tasks: [],
+        top3Defaults: DEFAULT_TOP3_TEXTS.slice(),
+        top3Date: '',
         top3: [],
         icsUrls: [
           {
@@ -1022,6 +1033,8 @@
             const parsed = JSON.parse(raw);
             if (Array.isArray(parsed.events)) state.events = parsed.events;
             if (Array.isArray(parsed.tasks)) state.tasks = parsed.tasks;
+            if (Array.isArray(parsed.top3Defaults) && parsed.top3Defaults.length) state.top3Defaults = parsed.top3Defaults;
+            if (typeof parsed.top3Date === 'string') state.top3Date = parsed.top3Date;
             if (Array.isArray(parsed.top3)) state.top3 = parsed.top3;
             if (parsed.view) state.view = parsed.view;
             if (parsed.visibleCategories) state.visibleCategories = { ...state.visibleCategories, ...parsed.visibleCategories };
@@ -1037,7 +1050,23 @@
         const def = createDefaultData();
         state.events = def.events;
         state.tasks = def.tasks;
+        state.top3Defaults = def.top3Defaults;
+        state.top3Date = def.top3Date;
         state.top3 = def.top3;
+      }
+
+      function ensureTop3ForToday(shouldSave = true) {
+        const todayKey = toDateKey(new Date());
+        if (!Array.isArray(state.top3Defaults) || !state.top3Defaults.length) {
+          state.top3Defaults = DEFAULT_TOP3_TEXTS.slice();
+        }
+        if (state.top3Date !== todayKey || !Array.isArray(state.top3) || !state.top3.length) {
+          state.top3 = buildTop3FromDefaults(state.top3Defaults);
+          state.top3Date = todayKey;
+          if (shouldSave) saveState();
+          return true;
+        }
+        return false;
       }
 
       function saveState() {
@@ -1051,6 +1080,8 @@
             reminderSettings: state.reminderSettings,
             events: state.events,
             tasks: state.tasks,
+            top3Defaults: state.top3Defaults,
+            top3Date: state.top3Date,
             top3: state.top3
           }));
         } catch (e) {
@@ -1184,6 +1215,8 @@
           await fbDb.collection('pulsecal_rooms').doc(cfg.roomId).set({
             events: state.events,
             tasks: state.tasks,
+            top3Defaults: state.top3Defaults,
+            top3Date: state.top3Date,
             top3: state.top3,
             members: state.members,
             updatedAt: Date.now()
@@ -1228,6 +1261,8 @@
             await docRef.set({
               events: state.events,
               tasks: state.tasks,
+              top3Defaults: state.top3Defaults,
+              top3Date: state.top3Date,
               top3: state.top3,
               members: state.members,
               updatedAt: Date.now()
@@ -1237,10 +1272,12 @@
             isApplyingRemoteUpdate = true;
             if (Array.isArray(remote.events)) state.events = remote.events;
             if (Array.isArray(remote.tasks)) state.tasks = remote.tasks;
+            if (Array.isArray(remote.top3Defaults) && remote.top3Defaults.length) state.top3Defaults = remote.top3Defaults;
+            if (typeof remote.top3Date === 'string') state.top3Date = remote.top3Date;
             if (Array.isArray(remote.top3)) state.top3 = remote.top3;
             if (Array.isArray(remote.members) && remote.members.length) state.members = remote.members;
             isApplyingRemoteUpdate = false;
-            saveState();
+            ensureTop3ForToday(true);
             render();
           }
 
@@ -1250,11 +1287,15 @@
             isApplyingRemoteUpdate = true;
             if (Array.isArray(remote.events)) state.events = remote.events;
             if (Array.isArray(remote.tasks)) state.tasks = remote.tasks;
+            if (Array.isArray(remote.top3Defaults) && remote.top3Defaults.length) state.top3Defaults = remote.top3Defaults;
+            if (typeof remote.top3Date === 'string') state.top3Date = remote.top3Date;
             if (Array.isArray(remote.top3)) state.top3 = remote.top3;
             if (Array.isArray(remote.members) && remote.members.length) state.members = remote.members;
+            const didResetTop3 = ensureTop3ForToday(false);
             saveState();
             render();
             isApplyingRemoteUpdate = false;
+            if (didResetTop3) syncToFirebase();
             showToast('已即時同步團隊最新更動', 'info');
           }, (err) => {
             updateCloudSyncUI(false, '', 'Firestore 權限或連線錯誤');
@@ -1794,11 +1835,18 @@
             <div class="space-y-5">
               <!-- Top 3 -->
               <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-3">
-                <h3 class="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                  <i data-lucide="target" class="w-4 h-4 text-rose-500"></i>
-                  今日三大核心重點
-                </h3>
+                <div class="flex items-center justify-between gap-2">
+                  <h3 class="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                    <i data-lucide="target" class="w-4 h-4 text-rose-500"></i>
+                    今日三大核心重點
+                  </h3>
+                  <button type="button" data-save-top3-defaults="1" title="將目前 3 項文字存為每日換日預設重點"
+                    class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 text-[11px] font-semibold transition">
+                    存成每日預設
+                  </button>
+                </div>
                 <div class="space-y-2">${top3Html}</div>
+                <p class="text-[11px] text-slate-400">每日 00:00 自動取消勾選並重置為「每日預設」內容</p>
               </div>
 
               <!-- Pomodoro Focus Timer -->
@@ -3726,6 +3774,15 @@
             });
             return;
           }
+          // Day Focus: Save current Top 3 as daily defaults
+          const saveDefaultsBtn = e.target.closest('[data-save-top3-defaults]');
+          if (saveDefaultsBtn) {
+            state.top3Defaults = state.top3.map(x => String(x.text || '').trim() || '今日重點');
+            state.top3Date = toDateKey(new Date());
+            saveState();
+            showToast('已將目前 3 項存為每日預設重點，明天起會自動重置為此內容');
+            return;
+          }
           // Day Focus: Top 3 toggle
           const top3Toggle = e.target.closest('[data-toggle-top3]');
           if (top3Toggle) {
@@ -4340,12 +4397,16 @@
 
       // --- Init ---
       loadState();
+      ensureTop3ForToday(true);
       bindEvents();
       updateReminderUI();
       renderUserUI();
       render();
       checkUpcomingReminders();
-      setInterval(checkUpcomingReminders, 20000);
+      setInterval(() => {
+        if (ensureTop3ForToday(true)) render();
+        checkUpcomingReminders();
+      }, 20000);
       const savedFb = getSavedFbSettings();
       if (savedFb && savedFb.config && savedFb.roomId) {
         connectToFirebase(savedFb.config, savedFb.roomId, true, savedFb.roomLabel || '');
