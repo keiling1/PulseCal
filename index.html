@@ -2536,6 +2536,7 @@
       // --- User Switcher & Personal Activity Stats ---
       let statsRange = 'week'; // 'week' | 'month' | 'all'
       let statsTargetMember = '__current__';
+      let editingMemberName = null;
 
       function renderUserUI() {
         const lbl = document.getElementById('currentUserLabel');
@@ -2547,12 +2548,32 @@
         if (listEl) {
           listEl.innerHTML = state.members.map(m => {
             const active = m === state.currentUser;
+            if (editingMemberName === m) {
+              return `
+                <form data-rename-form="${escapeHtml(m)}" class="flex items-center gap-1 px-1 py-1 bg-indigo-50/60 rounded-lg">
+                  <input type="text" data-rename-input="${escapeHtml(m)}" value="${escapeHtml(m)}" required
+                    class="flex-1 min-w-0 px-2 py-1 text-xs bg-white border border-indigo-300 rounded focus:outline-none" />
+                  <button type="submit" class="px-2 py-1 rounded bg-indigo-600 text-white text-[11px] font-semibold shrink-0">儲存</button>
+                  <button type="button" data-cancel-rename="1" class="px-1.5 py-1 rounded text-slate-500 hover:bg-slate-200 text-[11px] shrink-0">取消</button>
+                </form>
+              `;
+            }
             return `
-              <button type="button" data-pick-member="${escapeHtml(m)}"
-                class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-left transition ${active ? 'bg-indigo-50 text-indigo-700 font-bold' : 'hover:bg-slate-50 text-slate-700'}">
-                <span class="truncate">${escapeHtml(m)}</span>
-                ${active ? '<i data-lucide="check" class="w-3.5 h-3.5 text-indigo-600 shrink-0"></i>' : ''}
-              </button>
+              <div class="group flex items-center gap-1 rounded-lg transition ${active ? 'bg-indigo-50' : 'hover:bg-slate-50'}">
+                <button type="button" data-pick-member="${escapeHtml(m)}"
+                  class="flex-1 min-w-0 flex items-center justify-between px-2.5 py-1.5 text-left ${active ? 'text-indigo-700 font-bold' : 'text-slate-700'}">
+                  <span class="truncate">${escapeHtml(m)}</span>
+                  ${active ? '<i data-lucide="check" class="w-3.5 h-3.5 text-indigo-600 shrink-0"></i>' : ''}
+                </button>
+                <button type="button" data-edit-member="${escapeHtml(m)}" title="修改名字"
+                  class="p-1 text-slate-400 hover:text-indigo-600 opacity-0 group-hover:opacity-100 focus:opacity-100 transition">
+                  <i data-lucide="pencil" class="w-3 h-3"></i>
+                </button>
+                ${state.members.length > 1 ? `<button type="button" data-del-member="${escapeHtml(m)}" title="移除成員"
+                  class="p-1 mr-1 text-slate-400 hover:text-rose-600 opacity-0 group-hover:opacity-100 focus:opacity-100 transition">
+                  <i data-lucide="trash-2" class="w-3 h-3"></i>
+                </button>` : ''}
+              </div>
             `;
           }).join('');
         }
@@ -2798,7 +2819,39 @@
           if (window.lucide) window.lucide.createIcons();
         });
         userDropdown.addEventListener('click', (e) => e.stopPropagation());
-        document.getElementById('userMembersList').addEventListener('click', (e) => {
+        const membersListEl = document.getElementById('userMembersList');
+        membersListEl.addEventListener('click', (e) => {
+          const editBtn = e.target.closest('[data-edit-member]');
+          if (editBtn) {
+            e.stopPropagation();
+            editingMemberName = editBtn.dataset.editMember;
+            renderUserUI();
+            if (window.lucide) window.lucide.createIcons();
+            const inp = membersListEl.querySelector('[data-rename-input]');
+            if (inp) { inp.focus(); inp.select(); }
+            return;
+          }
+          const cancelBtn = e.target.closest('[data-cancel-rename]');
+          if (cancelBtn) {
+            e.stopPropagation();
+            editingMemberName = null;
+            renderUserUI();
+            if (window.lucide) window.lucide.createIcons();
+            return;
+          }
+          const delBtn = e.target.closest('[data-del-member]');
+          if (delBtn) {
+            e.stopPropagation();
+            const target = delBtn.dataset.delMember;
+            if (state.members.length <= 1) return;
+            state.members = state.members.filter(m => m !== target);
+            if (state.currentUser === target) state.currentUser = state.members[0];
+            saveState();
+            renderUserUI();
+            render();
+            showToast(`已移除成員「${target}」`, 'info');
+            return;
+          }
           const btn = e.target.closest('[data-pick-member]');
           if (!btn) return;
           state.currentUser = btn.dataset.pickMember;
@@ -2807,6 +2860,30 @@
           render();
           userDropdown.classList.add('hidden');
           showToast(`已切換使用者為「${state.currentUser}」`, 'success');
+        });
+        membersListEl.addEventListener('submit', (e) => {
+          const form = e.target.closest('[data-rename-form]');
+          if (!form) return;
+          e.preventDefault();
+          const oldName = form.dataset.renameForm;
+          const inp = form.querySelector('[data-rename-input]');
+          const newName = (inp ? inp.value : '').trim();
+          if (!newName) return;
+          if (newName !== oldName) {
+            if (state.members.includes(newName)) {
+              state.members = state.members.filter(m => m !== oldName);
+            } else {
+              state.members = state.members.map(m => m === oldName ? newName : m);
+            }
+            if (state.currentUser === oldName) state.currentUser = newName;
+            state.events.forEach(ev => { if (ev.owner === oldName) ev.owner = newName; });
+            state.tasks.forEach(t => { if (t.owner === oldName) t.owner = newName; });
+            showToast(`已將「${oldName}」改名為「${newName}」`, 'success');
+          }
+          editingMemberName = null;
+          saveState();
+          renderUserUI();
+          render();
         });
         document.getElementById('addMemberForm').addEventListener('submit', (e) => {
           e.preventDefault();
