@@ -198,6 +198,10 @@
                 <input id="importJSONInput" type="file" accept=".json" class="hidden" />
               </label>
               <div class="my-1 border-t border-slate-100"></div>
+              <button id="btnOpenCleanup" type="button" class="w-full px-3.5 py-2 text-left hover:bg-rose-50 flex items-center gap-2 text-rose-600 font-medium">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+                批量清理過去 / 匯入行程
+              </button>
               <button id="btnResetDemo" type="button" class="w-full px-3.5 py-2 text-left hover:bg-rose-50 flex items-center gap-2 text-rose-600">
                 <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
                 還原預設範例資料
@@ -399,16 +403,21 @@
             class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
         </div>
 
-        <div class="grid grid-cols-3 gap-2.5">
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">日期 *</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">開始日期 *</label>
             <input id="evDate" type="date" required
-              class="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
+              class="w-full px-2 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">結束日期 *</label>
+            <input id="evEndDate" type="date" required
+              class="w-full px-2 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">分類</label>
             <select id="evCategory"
-              class="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-xl bg-white focus:outline-none focus:border-indigo-500">
+              class="w-full px-2 py-2 text-xs border border-slate-200 rounded-xl bg-white focus:outline-none focus:border-indigo-500">
               <option value="work">工作</option>
               <option value="personal">個人</option>
               <option value="health">健康</option>
@@ -419,7 +428,7 @@
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">負責人</label>
             <select id="evOwner"
-              class="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-xl bg-white focus:outline-none focus:border-indigo-500"></select>
+              class="w-full px-2 py-2 text-xs border border-slate-200 rounded-xl bg-white focus:outline-none focus:border-indigo-500"></select>
           </div>
         </div>
 
@@ -777,6 +786,39 @@
     </div>
   </div>
 
+  <!-- Bulk Cleanup Modal -->
+  <div id="cleanupModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-[1px]">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-100 bg-rose-50/60">
+        <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+          <i data-lucide="trash-2" class="w-4 h-4 text-rose-600"></i>
+          批量清理行程
+        </h3>
+        <button id="btnCloseCleanupModal" type="button" class="p-1 rounded-lg hover:bg-white/80 text-slate-400 hover:text-slate-600">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="p-5 space-y-3.5 text-xs">
+        <label class="flex items-center justify-between p-3 rounded-xl bg-amber-50/70 border border-amber-200 cursor-pointer">
+          <span class="font-semibold text-amber-900">清理時保留「有寫會議筆記」的行程</span>
+          <input id="chkKeepNotesOnCleanup" type="checkbox" checked class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+        </label>
+
+        <div id="cleanupOptionsArea" class="space-y-2"></div>
+
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+          <div class="font-bold text-slate-700">或清理指定日期之前的行程：</div>
+          <div class="flex items-center gap-2">
+            <input id="cleanupBeforeDate" type="date" class="flex-1 px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white text-xs" />
+            <button id="btnCleanupBeforeDate" type="button" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold transition">
+              清理此日前
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Container -->
   <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
@@ -845,6 +887,32 @@
         const h = Math.floor(clamped / 60);
         const m = clamped % 60;
         return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+      }
+
+      function getEventEndDate(ev) {
+        return ev.endDate && ev.endDate >= ev.date ? ev.endDate : ev.date;
+      }
+
+      function eventSpansDate(ev, dateStr) {
+        return dateStr >= ev.date && dateStr <= getEventEndDate(ev);
+      }
+
+      function getEventWindowOnDate(ev, dateStr) {
+        const endD = getEventEndDate(ev);
+        if (ev.date === endD) {
+          return { startMins: timeToMinutes(ev.start), endMins: timeToMinutes(ev.end) };
+        }
+        if (dateStr === ev.date) {
+          return { startMins: timeToMinutes(ev.start), endMins: 24 * 60 };
+        }
+        if (dateStr === endD) {
+          return { startMins: 0, endMins: timeToMinutes(ev.end) };
+        }
+        return { startMins: 0, endMins: 24 * 60 };
+      }
+
+      function isMultiDay(ev) {
+        return getEventEndDate(ev) > ev.date;
       }
 
       function generateId() {
@@ -1022,13 +1090,13 @@
         icsUrls: [
           {
             id: 'hku_1',
-            label: 'HKU Outlook 行事曆',
-            url: 'https://outlook.office365.com/owa/calendar/e47ba300c5934d9f9e0016be9059c0df@connect.hku.hk/6f15b3fcd82747a38680bb45e65f6d7f17782428813274717048/calendar.ics'
+            label: 'HKU Outlook 行事曆 #1',
+            url: 'https://outlook.office365.com/owa/calendar/e47ba300c5934d9f9e0016be9059c0df@connect.hku.hk/58134f1e66c741bfadf1190faf0f94ef11145362314375354971/calendar.ics'
           },
           {
             id: 'hku_2',
-            label: '湯圓 行事曆',
-            url: 'https://outlook.office365.com/owa/calendar/e47ba300c5934d9f9e0016be9059c0df@connect.hku.hk/58134f1e66c741bfadf1190faf0f94ef11145362314375354971/calendar.ics'
+            label: 'HKU Outlook 行事曆 #2',
+            url: 'https://outlook.office365.com/owa/calendar/e47ba300c5934d9f9e0016be9059c0df@connect.hku.hk/6f15b3fcd82747a38680bb45e65f6d7f17782428813274717048/calendar.ics'
           }
         ],
         reminderSettings: {
@@ -1331,8 +1399,11 @@
       // --- Smart Free Slot Finder ---
       function findNextFreeSlot(dateStr, durationMins) {
         const dayEvents = state.events
-          .filter(ev => ev.date === dateStr)
-          .map(ev => ({ start: timeToMinutes(ev.start), end: timeToMinutes(ev.end) }))
+          .filter(ev => eventSpansDate(ev, dateStr))
+          .map(ev => {
+            const w = getEventWindowOnDate(ev, dateStr);
+            return { start: w.startMins, end: w.endMins };
+          })
           .sort((a, b) => a.start - b.start);
 
         let candidateStart = 9 * 60; // 09:00
@@ -1425,7 +1496,16 @@
         const daysInMonth = new Date(y, m + 1, 0).getDate();
         const todayStr = formatDateStr(new Date());
 
-        const eventDates = new Set(state.events.map(e => e.date));
+        const eventDates = new Set();
+        state.events.forEach(e => {
+          let cur = parseDateStr(e.date);
+          const endD = parseDateStr(getEventEndDate(e));
+          let guard = 0;
+          while (cur <= endD && guard++ < 60) {
+            eventDates.add(formatDateStr(cur));
+            cur = addDays(cur, 1);
+          }
+        });
         let html = '';
 
         for (let i = 0; i < startOffset; i++) {
@@ -1565,7 +1645,7 @@
 
         let dayCols = days.map(d => {
           const dStr = formatDateStr(d);
-          const dayEvs = filtered.filter(e => e.date === dStr);
+          const dayEvs = filtered.filter(e => eventSpansDate(e, dStr));
           const isToday = dStr === todayStr;
 
           let slotsHtml = '';
@@ -1576,10 +1656,13 @@
 
           let eventsHtml = dayEvs.map(ev => {
             const cat = CATEGORIES[ev.category] || CATEGORIES.work;
-            const sMins = Math.max(START_HOUR * 60, timeToMinutes(ev.start));
-            const eMins = Math.min((END_HOUR + 1) * 60, Math.max(sMins + 20, timeToMinutes(ev.end)));
+            const win = getEventWindowOnDate(ev, dStr);
+            const sMins = Math.max(START_HOUR * 60, win.startMins);
+            const eMins = Math.min((END_HOUR + 1) * 60, Math.max(sMins + 24, win.endMins));
             const top = ((sMins - START_HOUR * 60) / 60) * HOUR_HEIGHT;
             const height = Math.max(24, ((eMins - sMins) / 60) * HOUR_HEIGHT - 2);
+            const multi = isMultiDay(ev);
+            const timeLabel = multi ? `跨日 ${ev.date.slice(5)}~${getEventEndDate(ev).slice(5)}` : `${ev.start} - ${ev.end}`;
 
             return `
               <div data-edit-event="${ev.id}" style="top:${top}px; height:${height}px"
@@ -1590,7 +1673,7 @@
                     <i data-lucide="${ev.completed ? 'check-circle-2' : 'circle'}" class="w-3.5 h-3.5"></i>
                   </button>
                 </div>
-                ${height >= 38 ? `<div class="text-[10px] opacity-80 truncate flex items-center gap-1"><span>${ev.start} - ${ev.end}</span>${ev.notes ? '<i data-lucide="notebook-pen" class="w-3 h-3 shrink-0 opacity-80" title="有會議筆記"></i>' : ''}</div>` : ''}
+                ${height >= 38 ? `<div class="text-[10px] opacity-80 truncate flex items-center gap-1"><span>${timeLabel}</span>${ev.notes ? '<i data-lucide="notebook-pen" class="w-3 h-3 shrink-0 opacity-80" title="有會議筆記"></i>' : ''}</div>` : ''}
               </div>
             `;
           }).join('');
@@ -1658,15 +1741,17 @@
           const isToday = dStr === todayStr;
           const isSel = dStr === state.selectedDate;
           const dayEvs = filtered
-            .filter(e => e.date === dStr)
-            .sort((a, b) => timeToMinutes(a.start) - timeToMinutes(b.start));
+            .filter(e => eventSpansDate(e, dStr))
+            .sort((a, b) => getEventWindowOnDate(a, dStr).startMins - getEventWindowOnDate(b, dStr).startMins);
 
           const pills = dayEvs.slice(0, 3).map(ev => {
             const cat = CATEGORIES[ev.category] || CATEGORIES.work;
+            const multi = isMultiDay(ev);
+            const prefix = multi ? (dStr === ev.date ? `起 ${ev.start}` : dStr === getEventEndDate(ev) ? `迄 ${ev.end}` : '跨日') : ev.start;
             return `
               <div data-edit-event="${ev.id}"
                 class="px-1.5 py-0.5 rounded text-[11px] font-medium truncate cursor-pointer ${cat.bg} ${cat.text} border ${cat.border} ${ev.completed ? 'line-through opacity-60' : ''}">
-                <span class="font-semibold">${ev.start}</span> ${escapeHtml(ev.title)}
+                <span class="font-semibold">${prefix}</span> ${escapeHtml(ev.title)}
               </div>
             `;
           }).join('');
@@ -1706,11 +1791,14 @@
       function renderDayFocusView(container) {
         const dStr = state.selectedDate;
         const dayEvs = getFilteredEvents()
-          .filter(e => e.date === dStr)
-          .sort((a, b) => timeToMinutes(a.start) - timeToMinutes(b.start));
+          .filter(e => eventSpansDate(e, dStr))
+          .sort((a, b) => getEventWindowOnDate(a, dStr).startMins - getEventWindowOnDate(b, dStr).startMins);
 
         const doneCount = dayEvs.filter(e => e.completed).length;
-        const totalMins = dayEvs.reduce((sum, e) => sum + Math.max(0, timeToMinutes(e.end) - timeToMinutes(e.start)), 0);
+        const totalMins = dayEvs.reduce((sum, e) => {
+          const w = getEventWindowOnDate(e, dStr);
+          return sum + Math.max(0, w.endMins - w.startMins);
+        }, 0);
         const totalHrs = (totalMins / 60).toFixed(1);
 
         const mins = String(Math.floor(state.pomo.remaining / 60)).padStart(2, '0');
@@ -1730,7 +1818,7 @@
                   <div class="flex-1 min-w-0 cursor-pointer" data-edit-event="${ev.id}">
                     <div class="flex items-center justify-between gap-2">
                       <span class="text-sm font-bold ${cat.text} ${ev.completed ? 'line-through opacity-60' : ''}">${escapeHtml(ev.title)}</span>
-                      <span class="text-xs font-semibold ${cat.text} shrink-0">${ev.start} - ${ev.end}</span>
+                      <span class="text-xs font-semibold ${cat.text} shrink-0">${isMultiDay(ev) ? `${ev.date.slice(5)} ${ev.start} → ${getEventEndDate(ev).slice(5)} ${ev.end}` : `${ev.start} - ${ev.end}`}</span>
                     </div>
                     <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-0.5">
                       ${ev.location ? `<div class="text-xs text-slate-600 flex items-center gap-1"><i data-lucide="map-pin" class="w-3 h-3"></i>${escapeHtml(ev.location)}</div>` : ''}
@@ -1851,7 +1939,7 @@
                 <button type="button" data-toggle-ev="${ev.id}" class="shrink-0 text-slate-400 hover:text-indigo-600">
                   <i data-lucide="${ev.completed ? 'check-circle-2' : 'circle'}" class="w-4 h-4 ${ev.completed ? 'text-emerald-500' : ''}"></i>
                 </button>
-                <span class="w-24 shrink-0 text-xs font-semibold text-slate-500">${ev.start} - ${ev.end}</span>
+                <span class="w-28 shrink-0 text-xs font-semibold text-slate-500">${isMultiDay(ev) ? `${ev.start} → ${getEventEndDate(ev).slice(5)} ${ev.end}` : `${ev.start} - ${ev.end}`}</span>
                 <span class="w-2.5 h-2.5 rounded-full ${cat.dot} shrink-0"></span>
                 <div class="flex-1 min-w-0">
                   <div class="flex items-center gap-1.5">
@@ -1866,6 +1954,10 @@
                 </button>
                 ${ev.owner ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold shrink-0">${escapeHtml(ev.owner)}</span>` : ''}
                 <span class="text-[11px] px-2 py-0.5 rounded-md ${cat.bg} ${cat.text} font-medium shrink-0">${cat.label}</span>
+                <button type="button" data-quick-del-ev="${ev.id}" title="快速刪除"
+                  class="p-1.5 rounded-lg text-slate-300 hover:text-rose-600 hover:bg-rose-50 shrink-0 transition">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                </button>
               </div>
             `;
           }).join('');
@@ -1882,7 +1974,14 @@
         }).join('');
 
         container.innerHTML = `
-          <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-xs space-y-6">
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-xs space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+              <span class="text-xs text-slate-500">共顯示 <strong>${filtered.length}</strong> 筆行程（可點右側垃圾桶快速刪除）</span>
+              <button type="button" data-open-cleanup="1" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold flex items-center gap-1.5 transition">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                批量清理過去行程
+              </button>
+            </div>
             ${sections}
           </div>
         `;
@@ -1896,7 +1995,9 @@
         document.getElementById('modalTitle').textContent = ev ? '編輯行程' : '新增行程';
         document.getElementById('evId').value = ev ? ev.id : '';
         document.getElementById('evTitle').value = ev ? ev.title : (opts.title || '');
-        document.getElementById('evDate').value = ev ? ev.date : (opts.date || state.selectedDate);
+        const initDate = ev ? ev.date : (opts.date || state.selectedDate);
+        document.getElementById('evDate').value = initDate;
+        document.getElementById('evEndDate').value = ev ? getEventEndDate(ev) : (opts.endDate || initDate);
         document.getElementById('evCategory').value = ev ? ev.category : (opts.category || 'work');
         const ownerSel = document.getElementById('evOwner');
         const ownerOpts = Array.from(new Set([...state.members, ev?.owner].filter(Boolean)));
@@ -1939,20 +2040,23 @@
       function checkModalConflict() {
         const id = document.getElementById('evId').value;
         const date = document.getElementById('evDate').value;
-        const startM = timeToMinutes(document.getElementById('evStart').value);
-        const endM = timeToMinutes(document.getElementById('evEnd').value);
+        const endDate = document.getElementById('evEndDate').value || date;
+        const startVal = document.getElementById('evStart').value;
+        const endVal = document.getElementById('evEnd').value;
         const warnBox = document.getElementById('conflictWarning');
         const warnText = document.getElementById('conflictText');
 
-        if (!date || endM <= startM) {
+        if (!date || !endDate || endDate < date || (endDate === date && timeToMinutes(endVal) <= timeToMinutes(startVal))) {
           warnBox.classList.add('hidden');
           return;
         }
+        const newStartKey = `${date}T${startVal}`;
+        const newEndKey = `${endDate}T${endVal}`;
         const overlaps = state.events.filter(ev => {
-          if (ev.id === id || ev.date !== date) return false;
-          const s = timeToMinutes(ev.start);
-          const e = timeToMinutes(ev.end);
-          return startM < e && endM > s;
+          if (ev.id === id) return false;
+          const evStartKey = `${ev.date}T${ev.start}`;
+          const evEndKey = `${getEventEndDate(ev)}T${ev.end}`;
+          return newStartKey < evEndKey && newEndKey > evStartKey;
         });
 
         if (overlaps.length > 0) {
@@ -1972,12 +2076,13 @@
         ];
         state.events.forEach(ev => {
           const dt = ev.date.replace(/-/g, '');
+          const endDt = getEventEndDate(ev).replace(/-/g, '');
           const st = ev.start.replace(':', '') + '00';
           const en = ev.end.replace(':', '') + '00';
           lines.push('BEGIN:VEVENT');
           lines.push(`UID:${ev.id}@pulsecal`);
           lines.push(`DTSTART:${dt}T${st}`);
-          lines.push(`DTEND:${dt}T${en}`);
+          lines.push(`DTEND:${endDt}T${en}`);
           lines.push(`SUMMARY:${ev.title.replace(/\n/g, ' ')}`);
           if (ev.location) lines.push(`LOCATION:${ev.location.replace(/\n/g, ' ')}`);
           if (ev.notes) lines.push(`DESCRIPTION:${ev.notes.replace(/\r?\n/g, '\\n')}`);
@@ -2154,8 +2259,11 @@
 
       function getDayFreeGaps(dateStr, virtualEvents = []) {
         const allEvs = state.events.concat(virtualEvents)
-          .filter(ev => ev.date === dateStr)
-          .map(ev => ({ start: timeToMinutes(ev.start), end: timeToMinutes(ev.end) }))
+          .filter(ev => eventSpansDate(ev, dateStr))
+          .map(ev => {
+            const w = getEventWindowOnDate(ev, dateStr);
+            return { start: w.startMins, end: w.endMins };
+          })
           .sort((a, b) => a.start - b.start);
 
         let cursor = 9 * 60; // 09:00
@@ -2801,6 +2909,51 @@
         `;
       }
 
+      // --- Bulk Cleanup Helpers ---
+      function renderCleanupModal() {
+        const keepNotes = document.getElementById('chkKeepNotesOnCleanup').checked;
+        const todayStr = formatDateStr(new Date());
+        const canRemove = (ev) => !(keepNotes && ev.notes && ev.notes.trim());
+
+        const pastCount = state.events.filter(ev => getEventEndDate(ev) < todayStr && canRemove(ev)).length;
+        const doneCount = state.events.filter(ev => ev.completed && canRemove(ev)).length;
+        const icsCount = state.events.filter(ev => Boolean(ev.icsUid) && canRemove(ev)).length;
+
+        document.getElementById('cleanupOptionsArea').innerHTML = `
+          <button type="button" data-cleanup-type="past"
+            class="w-full flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:border-rose-300 hover:bg-rose-50/40 text-left transition">
+            <div>
+              <div class="font-bold text-slate-800">一鍵刪除今天以前的過去行程</div>
+              <div class="text-[11px] text-slate-400">結束日期早於 ${todayStr}</div>
+            </div>
+            <span class="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-700 font-bold shrink-0">刪 ${pastCount} 筆</span>
+          </button>
+          <button type="button" data-cleanup-type="done"
+            class="w-full flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:border-rose-300 hover:bg-rose-50/40 text-left transition">
+            <div>
+              <div class="font-bold text-slate-800">刪除已勾選完成的行程</div>
+              <div class="text-[11px] text-slate-400">所有已標記完成的項目</div>
+            </div>
+            <span class="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-700 font-bold shrink-0">刪 ${doneCount} 筆</span>
+          </button>
+          <button type="button" data-cleanup-type="ics"
+            class="w-full flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:border-rose-300 hover:bg-rose-50/40 text-left transition">
+            <div>
+              <div class="font-bold text-slate-800">清空所有外部匯入 (.ics) 的行程</div>
+              <div class="text-[11px] text-slate-400">移除透過 .ics 檔匯入的活動</div>
+            </div>
+            <span class="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-700 font-bold shrink-0">刪 ${icsCount} 筆</span>
+          </button>
+        `;
+      }
+
+      function openCleanupModal() {
+        document.getElementById('cleanupBeforeDate').value = formatDateStr(new Date());
+        renderCleanupModal();
+        document.getElementById('cleanupModal').classList.remove('hidden');
+        if (window.lucide) window.lucide.createIcons();
+      }
+
       // --- Pomodoro Tick ---
       function togglePomo() {
         if (state.pomo.running) {
@@ -3142,6 +3295,49 @@
           };
           reader.readAsText(file);
           e.target.value = '';
+        });
+
+        const cleanupModal = document.getElementById('cleanupModal');
+        document.getElementById('btnOpenCleanup').addEventListener('click', openCleanupModal);
+        document.getElementById('btnCloseCleanupModal').addEventListener('click', () => cleanupModal.classList.add('hidden'));
+        cleanupModal.addEventListener('click', (e) => {
+          if (e.target.id === 'cleanupModal') cleanupModal.classList.add('hidden');
+        });
+        document.getElementById('chkKeepNotesOnCleanup').addEventListener('change', renderCleanupModal);
+        document.getElementById('cleanupOptionsArea').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-cleanup-type]');
+          if (!btn) return;
+          const type = btn.dataset.cleanupType;
+          const keepNotes = document.getElementById('chkKeepNotesOnCleanup').checked;
+          const todayStr = formatDateStr(new Date());
+          const canRemove = (ev) => !(keepNotes && ev.notes && ev.notes.trim());
+          const before = state.events.length;
+
+          if (type === 'past') {
+            state.events = state.events.filter(ev => !(getEventEndDate(ev) < todayStr && canRemove(ev)));
+          } else if (type === 'done') {
+            state.events = state.events.filter(ev => !(ev.completed && canRemove(ev)));
+          } else if (type === 'ics') {
+            state.events = state.events.filter(ev => !(Boolean(ev.icsUid) && canRemove(ev)));
+          }
+          const removed = before - state.events.length;
+          saveState();
+          render();
+          renderCleanupModal();
+          showToast(removed > 0 ? `已清理 ${removed} 筆行程！` : '沒有符合條件可清理的行程', removed > 0 ? 'success' : 'info');
+        });
+        document.getElementById('btnCleanupBeforeDate').addEventListener('click', () => {
+          const cutDate = document.getElementById('cleanupBeforeDate').value;
+          if (!cutDate) return;
+          const keepNotes = document.getElementById('chkKeepNotesOnCleanup').checked;
+          const canRemove = (ev) => !(keepNotes && ev.notes && ev.notes.trim());
+          const before = state.events.length;
+          state.events = state.events.filter(ev => !(getEventEndDate(ev) < cutDate && canRemove(ev)));
+          const removed = before - state.events.length;
+          saveState();
+          render();
+          renderCleanupModal();
+          showToast(removed > 0 ? `已清理 ${cutDate} 之前的 ${removed} 筆行程！` : '該日期前沒有可清理的行程', removed > 0 ? 'success' : 'info');
         });
 
         document.getElementById('btnResetDemo').addEventListener('click', () => {
@@ -3493,6 +3689,22 @@
             if (ev) { ev.completed = !ev.completed; saveState(); render(); }
             return;
           }
+          // Open bulk cleanup modal from Agenda
+          if (e.target.closest('[data-open-cleanup]')) {
+            openCleanupModal();
+            return;
+          }
+          // Quick delete event directly from Agenda
+          const quickDel = e.target.closest('[data-quick-del-ev]');
+          if (quickDel) {
+            e.stopPropagation();
+            const targetId = quickDel.dataset.quickDelEv;
+            state.events = state.events.filter(x => x.id !== targetId);
+            saveState();
+            render();
+            showToast('已刪除該筆行程', 'info');
+            return;
+          }
           // Jot notes directly on event
           const jotEv = e.target.closest('[data-jot-event]');
           if (jotEv) {
@@ -3640,7 +3852,12 @@
           if (e.target.id === 'eventModal') closeEventModal();
         });
 
-        ['evDate', 'evStart', 'evEnd'].forEach(id => {
+        document.getElementById('evDate').addEventListener('change', (e) => {
+          const endEl = document.getElementById('evEndDate');
+          if (!endEl.value || endEl.value < e.target.value) endEl.value = e.target.value;
+          checkModalConflict();
+        });
+        ['evEndDate', 'evStart', 'evEnd'].forEach(id => {
           document.getElementById(id).addEventListener('change', checkModalConflict);
         });
 
@@ -3658,6 +3875,7 @@
           const id = document.getElementById('evId').value;
           const title = document.getElementById('evTitle').value.trim();
           const date = document.getElementById('evDate').value;
+          const endDate = document.getElementById('evEndDate').value || date;
           const start = document.getElementById('evStart').value;
           const end = document.getElementById('evEnd').value;
           const category = document.getElementById('evCategory').value;
@@ -3668,8 +3886,12 @@
           const notes = document.getElementById('evNotes').value.trim();
 
           if (!title || !date) return;
-          if (timeToMinutes(end) <= timeToMinutes(start)) {
-            showToast('結束時間必須晚於開始時間', 'warning');
+          if (endDate < date) {
+            showToast('結束日期不能早於開始日期', 'warning');
+            return;
+          }
+          if (endDate === date && timeToMinutes(end) <= timeToMinutes(start)) {
+            showToast('同日行程的結束時間必須晚於開始時間', 'warning');
             return;
           }
 
@@ -3697,15 +3919,17 @@
           if (id) {
             const ev = state.events.find(x => x.id === id);
             if (ev) {
-              Object.assign(ev, { title, date, start, end, category, owner, reminder, location, attendees, notes });
+              Object.assign(ev, { title, date, endDate, start, end, category, owner, reminder, location, attendees, notes });
             }
             // If user selected a repeat mode while editing, create the subsequent occurrences
             if (datesToCreate.length > 1) {
+              const spanDays = Math.round((parseDateStr(endDate) - parseDateStr(date)) / 86400000);
               datesToCreate.slice(1).forEach(dStr => {
                 state.events.push({
                   id: generateId(),
                   title,
                   date: dStr,
+                  endDate: formatDateStr(addDays(parseDateStr(dStr), spanDays)),
                   start,
                   end,
                   category,
@@ -3722,11 +3946,13 @@
               showToast('已更新行程與筆記', 'success');
             }
           } else {
+            const spanDays = Math.round((parseDateStr(endDate) - parseDateStr(date)) / 86400000);
             datesToCreate.forEach(dStr => {
               state.events.push({
                 id: generateId(),
                 title,
                 date: dStr,
+                endDate: formatDateStr(addDays(parseDateStr(dStr), spanDays)),
                 start,
                 end,
                 category,
@@ -3749,13 +3975,17 @@
         document.getElementById('btnDuplicateEvent').addEventListener('click', () => {
           const title = document.getElementById('evTitle').value.trim();
           const date = document.getElementById('evDate').value;
+          const endDate = document.getElementById('evEndDate').value || date;
           if (!title || !date) return;
+          const spanDays = Math.max(0, Math.round((parseDateStr(endDate) - parseDateStr(date)) / 86400000));
           const nextDate = formatDateStr(addDays(parseDateStr(date), 1));
+          const nextEndDate = formatDateStr(addDays(parseDateStr(nextDate), spanDays));
           const newId = generateId();
           state.events.push({
             id: newId,
             title,
             date: nextDate,
+            endDate: nextEndDate,
             start: document.getElementById('evStart').value,
             end: document.getElementById('evEnd').value,
             category: document.getElementById('evCategory').value,
