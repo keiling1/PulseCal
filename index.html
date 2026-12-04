@@ -132,8 +132,8 @@
           <!-- Team Cloud Sync Button -->
           <button id="btnCloudSync" type="button" title="設定 Google Firebase 團隊即時同步"
             class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-semibold transition">
-            <i id="cloudSyncIcon" data-lucide="cloud-off" class="w-3.5 h-3.5 text-slate-400"></i>
-            <span id="cloudSyncLabel" class="hidden xl:inline">單機模式</span>
+            <span id="cloudSyncIconWrap" class="inline-flex items-center"><i data-lucide="cloud-off" class="w-3.5 h-3.5 text-slate-400"></i></span>
+            <span id="cloudSyncLabel">單機模式</span>
           </button>
 
           <!-- Reminder Settings Menu -->
@@ -1095,24 +1095,22 @@
       function updateCloudSyncUI(connected, roomId = '', errText = '') {
         const btn = document.getElementById('btnCloudSync');
         const label = document.getElementById('cloudSyncLabel');
-        const icon = document.getElementById('cloudSyncIcon');
+        const iconWrap = document.getElementById('cloudSyncIconWrap');
         const banner = document.getElementById('fbStatusBanner');
         const statusText = document.getElementById('fbStatusText');
         const discBtn = document.getElementById('btnFbDisconnect');
 
         if (connected) {
-          btn.className = 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold transition';
-          icon.setAttribute('data-lucide', 'cloud');
-          icon.className = 'w-3.5 h-3.5 text-emerald-600';
-          label.textContent = `已同步 (${roomId})`;
+          if (btn) btn.className = 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold transition';
+          if (iconWrap) iconWrap.innerHTML = '<i data-lucide="cloud" class="w-3.5 h-3.5 text-emerald-600"></i>';
+          if (label) label.textContent = `已同步 (${roomId})`;
           if (banner) banner.className = 'px-3 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 flex items-center justify-between';
           if (statusText) statusText.textContent = `即時同步中 · 空間「${roomId}」`;
           if (discBtn) discBtn.classList.remove('hidden');
         } else {
-          btn.className = 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-semibold transition';
-          icon.setAttribute('data-lucide', 'cloud-off');
-          icon.className = 'w-3.5 h-3.5 text-slate-400';
-          label.textContent = errText ? '連線失敗' : '單機模式';
+          if (btn) btn.className = 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-semibold transition';
+          if (iconWrap) iconWrap.innerHTML = '<i data-lucide="cloud-off" class="w-3.5 h-3.5 text-slate-400"></i>';
+          if (label) label.textContent = errText ? '連線失敗' : '單機模式';
           if (banner) banner.className = errText
             ? 'px-3 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 flex items-center justify-between'
             : 'px-3 py-2.5 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-between';
