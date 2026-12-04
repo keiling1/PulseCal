@@ -700,7 +700,7 @@
 
       <div class="p-5 space-y-4 overflow-y-auto text-xs">
         <div id="fbStatusBanner" class="px-3 py-2.5 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-between">
-          <span>目前狀態：<strong id="fbStatusText">未連線（local storage）</strong></span>
+          <span>目前狀態：<strong id="fbStatusText">未連線（單機儲存）</strong></span>
         </div>
 
         <!-- Quick Workspace Switcher -->
@@ -830,19 +830,6 @@
       const STORAGE_KEY = 'pulsecal_state_v1';
       const FB_STORAGE_KEY = 'pulsecal_firebase_cfg_v1';
       const FB_ROOMS_KEY = 'pulsecal_firebase_rooms_v1';
-      const FB_DISCONNECT_KEY = 'pulsecal_fb_manual_disconnect_v1';
-      const DEFAULT_FIREBASE_CONFIG = {
-        apiKey: "AIzaSyDfFDOsuWMclPuVUGkJMuVRZJe-bzyeFUg",
-        authDomain: "pulsecal-team.firebaseapp.com",
-        projectId: "pulsecal-team",
-        storageBucket: "pulsecal-team.firebasestorage.app",
-        messagingSenderId: "717220541863",
-        appId: "1:717220541863:web:e0d506e98fb2e292a53282"
-      };
-      const DEFAULT_FB_ROOMS = [
-        { label: '家庭行事曆', roomId: 'family-calendar', config: DEFAULT_FIREBASE_CONFIG },
-        { label: '個人行事曆', roomId: 'personal-farrah', config: DEFAULT_FIREBASE_CONFIG }
-      ];
       const CATEGORIES = {
         work:     { label: '工作', bg: 'bg-indigo-50',  border: 'border-indigo-200', text: 'text-indigo-700',  dot: 'bg-indigo-500',  solid: 'bg-indigo-600' },
         personal: { label: '個人', bg: 'bg-emerald-50', border: 'border-emerald-200', text: 'text-emerald-700', dot: 'bg-emerald-500', solid: 'bg-emerald-600' },
@@ -1081,14 +1068,10 @@
       function getSavedFbRooms() {
         try {
           const raw = localStorage.getItem(FB_ROOMS_KEY);
-          if (raw) {
-            const arr = JSON.parse(raw);
-            if (Array.isArray(arr) && arr.length > 0) return arr;
-          }
-          localStorage.setItem(FB_ROOMS_KEY, JSON.stringify(DEFAULT_FB_ROOMS));
-          return [...DEFAULT_FB_ROOMS];
+          const arr = raw ? JSON.parse(raw) : [];
+          return Array.isArray(arr) ? arr : [];
         } catch (e) {
-          return [...DEFAULT_FB_ROOMS];
+          return [];
         }
       }
 
@@ -1189,10 +1172,7 @@
         }
         fbConnected = false;
         fbDb = null;
-        try {
-          localStorage.removeItem(FB_STORAGE_KEY);
-          localStorage.setItem(FB_DISCONNECT_KEY, '1');
-        } catch (e) {}
+        try { localStorage.removeItem(FB_STORAGE_KEY); } catch (e) {}
         updateCloudSyncUI(false);
         if (!silent) showToast('已中斷 Firebase 同步，切回單機模式', 'info');
       }
@@ -1256,7 +1236,6 @@
           const cleanLabel = (roomLabel || '').trim() || roomId;
           try {
             localStorage.setItem(FB_STORAGE_KEY, JSON.stringify({ config, roomId, roomLabel: cleanLabel }));
-            localStorage.removeItem(FB_DISCONNECT_KEY);
           } catch (e) {}
           saveFbRoomPreset(cleanLabel, roomId, config);
           updateCloudSyncUI(true, roomId, '', cleanLabel);
@@ -3373,9 +3352,9 @@
         const fbModal = document.getElementById('firebaseModal');
         document.getElementById('btnCloudSync').addEventListener('click', () => {
           const saved = getSavedFbSettings();
-          document.getElementById('fbRoomLabel').value = saved?.roomLabel || '家庭行事曆';
-          document.getElementById('fbRoomId').value = saved?.roomId || 'family-calendar';
-          document.getElementById('fbConfigInput').value = JSON.stringify(saved?.config || DEFAULT_FIREBASE_CONFIG, null, 2);
+          document.getElementById('fbRoomLabel').value = saved?.roomLabel || '';
+          document.getElementById('fbRoomId').value = saved?.roomId || '';
+          document.getElementById('fbConfigInput').value = saved?.config ? JSON.stringify(saved.config, null, 2) : '';
           updateCloudSyncUI(fbConnected, saved?.roomId || '', '', saved?.roomLabel || '');
           renderSavedFbRooms();
           fbModal.classList.remove('hidden');
@@ -4010,12 +3989,8 @@
       checkUpcomingReminders();
       setInterval(checkUpcomingReminders, 20000);
       const savedFb = getSavedFbSettings();
-      let isManualDisc = false;
-      try { isManualDisc = localStorage.getItem(FB_DISCONNECT_KEY) === '1'; } catch (e) {}
       if (savedFb && savedFb.config && savedFb.roomId) {
         connectToFirebase(savedFb.config, savedFb.roomId, true, savedFb.roomLabel || '');
-      } else if (!isManualDisc) {
-        connectToFirebase(DEFAULT_FIREBASE_CONFIG, 'family-calendar', true, '家庭行事曆');
       }
     })();
   </script>
