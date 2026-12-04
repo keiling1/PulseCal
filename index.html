@@ -448,14 +448,28 @@
           </div>
         </div>
 
-        <!-- Quick Duration Chips -->
-        <div class="flex items-center gap-1.5 flex-wrap">
-          <span class="text-[11px] text-slate-400 mr-1">快速設定時長：</span>
-          <button type="button" data-dur="30" class="dur-chip px-2 py-0.5 text-[11px] rounded-md bg-slate-100 hover:bg-indigo-100 hover:text-indigo-700 transition">30分</button>
-          <button type="button" data-dur="60" class="dur-chip px-2 py-0.5 text-[11px] rounded-md bg-slate-100 hover:bg-indigo-100 hover:text-indigo-700 transition">1小時</button>
-          <button type="button" data-dur="90" class="dur-chip px-2 py-0.5 text-[11px] rounded-md bg-slate-100 hover:bg-indigo-100 hover:text-indigo-700 transition">1.5小時</button>
-          <button type="button" data-dur="120" class="dur-chip px-2 py-0.5 text-[11px] rounded-md bg-slate-100 hover:bg-indigo-100 hover:text-indigo-700 transition">2小時</button>
+        <!-- Quick Duration Chips & Repeat -->
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-1 flex-wrap">
+            <span class="text-[11px] text-slate-400 mr-0.5">時長：</span>
+            <button type="button" data-dur="30" class="dur-chip px-2 py-0.5 text-[11px] rounded-md bg-slate-100 hover:bg-indigo-100 hover:text-indigo-700 transition">30分</button>
+            <button type="button" data-dur="60" class="dur-chip px-2 py-0.5 text-[11px] rounded-md bg-slate-100 hover:bg-indigo-100 hover:text-indigo-700 transition">1小時</button>
+            <button type="button" data-dur="90" class="dur-chip px-2 py-0.5 text-[11px] rounded-md bg-slate-100 hover:bg-indigo-100 hover:text-indigo-700 transition">1.5小時</button>
+            <button type="button" data-dur="120" class="dur-chip px-2 py-0.5 text-[11px] rounded-md bg-slate-100 hover:bg-indigo-100 hover:text-indigo-700 transition">2小時</button>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span class="text-[11px] text-slate-400">重複：</span>
+            <select id="evRepeat" class="px-2 py-1 text-[11px] border border-slate-200 rounded-lg bg-white text-slate-700 focus:outline-none focus:border-indigo-500">
+              <option value="none">不重複</option>
+              <option value="daily_7">每天（連 7 天）</option>
+              <option value="weekday_10">工作日（連 2 週）</option>
+              <option value="weekly_4">每週（連 4 週）</option>
+              <option value="monthly_3">每月（連 3 個月）</option>
+            </select>
+          </div>
         </div>
+
+
 
         <!-- Conflict Warning -->
         <div id="conflictWarning" class="hidden px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-start gap-2">
@@ -506,9 +520,15 @@
         </div>
 
         <div class="flex items-center justify-between pt-2 border-t border-slate-100">
-          <button id="btnDeleteEvent" type="button" class="hidden px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 transition">
-            刪除行程
-          </button>
+          <div class="flex items-center gap-1">
+            <button id="btnDeleteEvent" type="button" class="hidden px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 transition">
+              刪除行程
+            </button>
+            <button id="btnDuplicateEvent" type="button" class="hidden px-3 py-2 rounded-xl text-xs font-semibold text-indigo-600 hover:bg-indigo-50 transition flex items-center gap-1">
+              <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+              複製一份
+            </button>
+          </div>
           <div class="flex items-center gap-2 ml-auto">
             <button id="btnCancelModal" type="button" class="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition">
               取消
@@ -1889,9 +1909,16 @@
         document.getElementById('evAttendees').value = ev ? (ev.attendees || '') : '';
         document.getElementById('evNotes').value = ev ? (ev.notes || '') : '';
 
+        document.getElementById('evRepeat').value = 'none';
         const delBtn = document.getElementById('btnDeleteEvent');
-        if (ev) delBtn.classList.remove('hidden');
-        else delBtn.classList.add('hidden');
+        const dupBtn = document.getElementById('btnDuplicateEvent');
+        if (ev) {
+          delBtn.classList.remove('hidden');
+          dupBtn.classList.remove('hidden');
+        } else {
+          delBtn.classList.add('hidden');
+          dupBtn.classList.add('hidden');
+        }
 
         checkModalConflict();
         modal.classList.remove('hidden');
@@ -3646,33 +3673,104 @@
             return;
           }
 
+          const repeatMode = document.getElementById('evRepeat').value || 'none';
+          const buildRepeatDates = (baseDateStr, mode) => {
+            const base = parseDateStr(baseDateStr);
+            if (mode === 'daily_7') return Array.from({ length: 7 }, (_, i) => formatDateStr(addDays(base, i)));
+            if (mode === 'weekly_4') return Array.from({ length: 4 }, (_, i) => formatDateStr(addDays(base, i * 7)));
+            if (mode === 'monthly_3') return Array.from({ length: 3 }, (_, i) => formatDateStr(new Date(base.getFullYear(), base.getMonth() + i, base.getDate())));
+            if (mode === 'weekday_10') {
+              const out = [];
+              let cur = new Date(base);
+              while (out.length < 10) {
+                const dw = cur.getDay();
+                if (dw >= 1 && dw <= 5) out.push(formatDateStr(cur));
+                cur = addDays(cur, 1);
+              }
+              return out;
+            }
+            return [baseDateStr];
+          };
+
+          const datesToCreate = buildRepeatDates(date, repeatMode);
+
           if (id) {
             const ev = state.events.find(x => x.id === id);
             if (ev) {
               Object.assign(ev, { title, date, start, end, category, owner, reminder, location, attendees, notes });
             }
-            showToast('已更新行程與筆記', 'success');
+            // If user selected a repeat mode while editing, create the subsequent occurrences
+            if (datesToCreate.length > 1) {
+              datesToCreate.slice(1).forEach(dStr => {
+                state.events.push({
+                  id: generateId(),
+                  title,
+                  date: dStr,
+                  start,
+                  end,
+                  category,
+                  owner,
+                  reminder,
+                  location,
+                  attendees,
+                  notes,
+                  completed: false
+                });
+              });
+              showToast(`已更新並額外複製 ${datesToCreate.length - 1} 筆重複行程`, 'success');
+            } else {
+              showToast('已更新行程與筆記', 'success');
+            }
           } else {
-            state.events.push({
-              id: generateId(),
-              title,
-              date,
-              start,
-              end,
-              category,
-              owner,
-              reminder,
-              location,
-              attendees,
-              notes,
-              completed: false
+            datesToCreate.forEach(dStr => {
+              state.events.push({
+                id: generateId(),
+                title,
+                date: dStr,
+                start,
+                end,
+                category,
+                owner,
+                reminder,
+                location,
+                attendees,
+                notes,
+                completed: false
+              });
             });
-            showToast('已新增行程', 'success');
+            showToast(datesToCreate.length > 1 ? `已建立 ${datesToCreate.length} 筆重複行程` : '已新增行程', 'success');
           }
           state.selectedDate = date;
           saveState();
           closeEventModal();
           render();
+        });
+
+        document.getElementById('btnDuplicateEvent').addEventListener('click', () => {
+          const title = document.getElementById('evTitle').value.trim();
+          const date = document.getElementById('evDate').value;
+          if (!title || !date) return;
+          const nextDate = formatDateStr(addDays(parseDateStr(date), 1));
+          const newId = generateId();
+          state.events.push({
+            id: newId,
+            title,
+            date: nextDate,
+            start: document.getElementById('evStart').value,
+            end: document.getElementById('evEnd').value,
+            category: document.getElementById('evCategory').value,
+            owner: document.getElementById('evOwner').value || state.currentUser,
+            reminder: Number(document.getElementById('evReminder').value),
+            location: document.getElementById('evLocation').value.trim(),
+            attendees: document.getElementById('evAttendees').value.trim(),
+            notes: document.getElementById('evNotes').value.trim(),
+            completed: false
+          });
+          state.selectedDate = nextDate;
+          saveState();
+          render();
+          openEventModal({ id: newId });
+          showToast(`已複製行程到 ${nextDate}，可直接微調日期或時間`, 'success');
         });
 
         document.getElementById('btnDeleteEvent').addEventListener('click', () => {
