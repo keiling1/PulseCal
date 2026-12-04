@@ -970,7 +970,7 @@
           events: [],
           tasks: [],
           top3Defaults: DEFAULT_TOP3_TEXTS.slice(),
-          top3Date: toDateKey(new Date()),
+          top3Date: formatDateStr(new Date()),
           top3: buildTop3FromDefaults(DEFAULT_TOP3_TEXTS)
         };
       }
@@ -1056,7 +1056,7 @@
       }
 
       function ensureTop3ForToday(shouldSave = true) {
-        const todayKey = toDateKey(new Date());
+        const todayKey = formatDateStr(new Date());
         if (!Array.isArray(state.top3Defaults) || !state.top3Defaults.length) {
           state.top3Defaults = DEFAULT_TOP3_TEXTS.slice();
         }
@@ -1295,7 +1295,7 @@
             saveState();
             render();
             isApplyingRemoteUpdate = false;
-            if (didResetTop3) syncToFirebase();
+            if (didResetTop3) pushStateToFirestore();
             showToast('已即時同步團隊最新更動', 'info');
           }, (err) => {
             updateCloudSyncUI(false, '', 'Firestore 權限或連線錯誤');
@@ -3778,7 +3778,7 @@
           const saveDefaultsBtn = e.target.closest('[data-save-top3-defaults]');
           if (saveDefaultsBtn) {
             state.top3Defaults = state.top3.map(x => String(x.text || '').trim() || '今日重點');
-            state.top3Date = toDateKey(new Date());
+            state.top3Date = formatDateStr(new Date());
             saveState();
             showToast('已將目前 3 項存為每日預設重點，明天起會自動重置為此內容');
             return;
