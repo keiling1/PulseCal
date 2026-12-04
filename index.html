@@ -1145,7 +1145,7 @@
           if (banner) banner.className = errText
             ? 'px-3 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 flex items-center justify-between'
             : 'px-3 py-2.5 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-between';
-          if (statusText) statusText.textContent = errText || '未連線（單機儲存）';
+          if (statusText) statusText.textContent = errText || '未連線（local storage）';
           if (discBtn) discBtn.classList.add('hidden');
         }
         if (window.lucide) window.lucide.createIcons();
@@ -1176,7 +1176,7 @@
         fbDb = null;
         try { localStorage.removeItem(FB_STORAGE_KEY); } catch (e) {}
         updateCloudSyncUI(false);
-        if (!silent) showToast('已中斷 Firebase 同步，切回單機模式', 'info');
+        if (!silent) showToast('已中斷 Firebase 同步，切回local模式', 'info');
       }
 
       async function connectToFirebase(config, roomId, isAutoInit = false, roomLabel = '') {
