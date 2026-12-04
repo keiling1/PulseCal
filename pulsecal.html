@@ -1,0 +1,3628 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PulseCal — 實用時間軸行事曆與任務排程</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/firebase@10.14.1/firebase-app-compat.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/firebase@10.14.1/firebase-firestore-compat.js"></script>
+  <style>
+    :root {
+      color-scheme: light;
+    }
+    body {
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+    }
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+    .time-slot-hover:hover {
+      background-color: rgba(79, 70, 229, 0.05);
+    }
+    .drag-over-slot {
+      background-color: rgba(79, 70, 229, 0.14) !important;
+      outline: 2px dashed #4f46e5;
+      outline-offset: -2px;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased selection:bg-indigo-100 selection:text-indigo-900">
+  <div id="app" class="min-h-screen flex flex-col">
+    <!-- Top Header -->
+    <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-3 sm:px-5 py-2.5">
+      <div class="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-2">
+        <!-- Left: Brand + Sidebar Toggle + Date Navigation -->
+        <div class="flex items-center gap-2 sm:gap-3">
+          <button id="btnToggleSidebar" type="button" title="切換側邊欄"
+            class="lg:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100 active:scale-95 transition">
+            <i data-lucide="panel-left" class="w-5 h-5"></i>
+          </button>
+
+          <div class="flex items-center gap-2">
+            <div class="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm">
+              <i data-lucide="calendar-clock" class="w-4 h-4"></i>
+            </div>
+            <span class="font-bold text-base tracking-tight text-slate-900 hidden sm:inline">PulseCal</span>
+          </div>
+
+          <div class="h-5 w-px bg-slate-200 hidden sm:block"></div>
+
+          <div class="flex items-center gap-1">
+            <button id="btnToday" type="button"
+              class="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition">
+              今天
+            </button>
+            <button id="btnPrev" type="button" title="上一頁"
+              class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 transition">
+              <i data-lucide="chevron-left" class="w-4 h-4"></i>
+            </button>
+            <button id="btnNext" type="button" title="下一頁"
+              class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 transition">
+              <i data-lucide="chevron-right" class="w-4 h-4"></i>
+            </button>
+          </div>
+
+          <h1 id="headerDateTitle" class="text-sm sm:text-base font-bold text-slate-900 truncate max-w-[170px] sm:max-w-none">
+            2026年 12月
+          </h1>
+        </div>
+
+        <!-- Center/Right: View Switcher + Search + Actions -->
+        <div class="flex items-center gap-2 flex-wrap">
+          <!-- View Tabs -->
+          <div class="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-medium" role="tablist">
+            <button data-view="week" type="button" class="view-tab px-2.5 py-1.5 rounded-lg transition">週時間軸</button>
+            <button data-view="month" type="button" class="view-tab px-2.5 py-1.5 rounded-lg transition">月曆</button>
+            <button data-view="day" type="button" class="view-tab px-2.5 py-1.5 rounded-lg transition">日專注</button>
+            <button data-view="agenda" type="button" class="view-tab px-2.5 py-1.5 rounded-lg transition">議程</button>
+          </div>
+
+          <!-- Search -->
+          <div class="relative hidden md:block">
+            <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            <input id="searchInput" type="text" placeholder="搜尋行程或任務 (/)"
+              class="pl-8 pr-7 py-1.5 text-xs bg-slate-100 border border-transparent focus:bg-white focus:border-indigo-400 focus:outline-none rounded-lg w-44 transition" />
+            <button id="btnClearSearch" type="button" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+              <i data-lucide="x" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+
+          <!-- Current User Switcher -->
+          <div class="relative">
+            <button id="btnUserMenu" type="button" title="切換或新增使用者"
+              class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-800 text-xs font-semibold transition">
+              <i data-lucide="user" class="w-3.5 h-3.5 text-indigo-600"></i>
+              <span id="currentUserLabel" class="max-w-[72px] truncate">Alex</span>
+            </button>
+            <div id="userDropdown" class="hidden absolute right-0 mt-1.5 w-60 bg-white rounded-xl shadow-lg border border-slate-200 p-3 z-40 text-xs space-y-2.5">
+              <div class="font-bold text-slate-800 flex items-center justify-between">
+                <span>選擇目前使用者</span>
+                <span class="text-[10px] font-normal text-slate-400">新增項目將自動署名</span>
+              </div>
+              <div id="userMembersList" class="space-y-1 max-h-36 overflow-y-auto"></div>
+              <form id="addMemberForm" class="flex gap-1.5 pt-2 border-t border-slate-100">
+                <input id="newMemberInput" type="text" placeholder="輸入新成員名字..." required
+                  class="flex-1 px-2 py-1 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-400" />
+                <button type="submit" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold">加入</button>
+              </form>
+            </div>
+          </div>
+
+          <!-- Personal Activity Stats Button -->
+          <button id="btnActivityStats" type="button" title="個人活動統計"
+            class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition">
+            <i data-lucide="bar-chart-3" class="w-3.5 h-3.5 text-indigo-600"></i>
+            <span class="hidden xl:inline">活動統計</span>
+          </button>
+
+          <!-- Team Cloud Sync Button -->
+          <button id="btnCloudSync" type="button" title="設定 Google Firebase 團隊即時同步"
+            class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-semibold transition">
+            <i id="cloudSyncIcon" data-lucide="cloud-off" class="w-3.5 h-3.5 text-slate-400"></i>
+            <span id="cloudSyncLabel" class="hidden xl:inline">單機模式</span>
+          </button>
+
+          <!-- Reminder Settings Menu -->
+          <div class="relative">
+            <button id="btnReminderMenu" type="button" title="行程提醒設定"
+              class="p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition relative">
+              <i data-lucide="bell" class="w-4 h-4"></i>
+              <span id="reminderActiveDot" class="hidden absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+            </button>
+            <div id="reminderDropdown" class="hidden absolute right-0 mt-1.5 w-64 bg-white rounded-xl shadow-lg border border-slate-200 p-3.5 z-40 text-xs space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-slate-800">行程到期提醒</span>
+                <span id="notifPermBadge" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">頁面內提醒</span>
+              </div>
+              <label class="flex items-center justify-between cursor-pointer">
+                <span class="text-slate-700">啟用提醒音效</span>
+                <input id="chkReminderSound" type="checkbox" checked class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+              </label>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-slate-700">預設提前通知</span>
+                <select id="selDefaultReminder" class="px-2 py-1 border border-slate-200 rounded-lg bg-white text-xs text-slate-700">
+                  <option value="5">5 分鐘前</option>
+                  <option value="10" selected>10 分鐘前</option>
+                  <option value="15">15 分鐘前</option>
+                  <option value="30">30 分鐘前</option>
+                </select>
+              </div>
+              <div class="flex items-center gap-1.5 pt-1 border-t border-slate-100">
+                <button id="btnRequestNotif" type="button" class="flex-1 px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold transition">
+                  開啟系統通知
+                </button>
+                <button id="btnTestReminder" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold transition">
+                  測試
+                </button>
+              </div>
+              <p class="text-[10px] text-slate-400 leading-relaxed">提示：需保持此分頁開啟才能在時間到時跳出通知與音效。</p>
+            </div>
+          </div>
+
+          <!-- Quick Export / Import Menu -->
+          <div class="relative">
+            <button id="btnToolsMenu" type="button" title="匯出與資料管理"
+              class="p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition">
+              <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+            </button>
+            <div id="toolsDropdown" class="hidden absolute right-0 mt-1.5 w-52 bg-white rounded-xl shadow-lg border border-slate-200 py-1.5 z-40 text-xs">
+              <button id="btnOpenImportICS" type="button" class="w-full px-3.5 py-2 text-left hover:bg-slate-50 flex items-center gap-2 text-slate-700 font-medium">
+                <i data-lucide="calendar-plus" class="w-4 h-4 text-indigo-600"></i>
+                匯入外部 .ics 行事曆
+              </button>
+              <button id="btnExportICS" type="button" class="w-full px-3.5 py-2 text-left hover:bg-slate-50 flex items-center gap-2 text-slate-700">
+                <i data-lucide="calendar-arrow-down" class="w-4 h-4 text-indigo-600"></i>
+                匯出 .ics 行事曆檔
+              </button>
+              <button id="btnExportJSON" type="button" class="w-full px-3.5 py-2 text-left hover:bg-slate-50 flex items-center gap-2 text-slate-700">
+                <i data-lucide="download" class="w-4 h-4 text-emerald-600"></i>
+                備份 JSON 資料
+              </button>
+              <label class="w-full px-3.5 py-2 text-left hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer">
+                <i data-lucide="upload" class="w-4 h-4 text-amber-600"></i>
+                匯入 JSON 備份
+                <input id="importJSONInput" type="file" accept=".json" class="hidden" />
+              </label>
+              <div class="my-1 border-t border-slate-100"></div>
+              <button id="btnResetDemo" type="button" class="w-full px-3.5 py-2 text-left hover:bg-rose-50 flex items-center gap-2 text-rose-600">
+                <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                還原預設範例資料
+              </button>
+            </div>
+          </div>
+
+          <!-- Meeting Notes Digest Button -->
+          <button id="btnMeetingDigest" type="button" title="依同名會議彙整歷次筆記"
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-semibold shadow-2xs active:scale-95 transition">
+            <i data-lucide="file-text" class="w-3.5 h-3.5 text-emerald-600"></i>
+            <span class="hidden sm:inline">會議紀錄彙整</span>
+            <span class="sm:hidden">紀錄彙整</span>
+          </button>
+
+          <!-- AI Smart Schedule Button -->
+          <button id="btnAISchedule" type="button"
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold shadow-2xs active:scale-95 transition">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-600"></i>
+            <span class="hidden sm:inline">AI 排程建議</span>
+            <span class="sm:hidden">AI 排程</span>
+          </button>
+
+          <!-- New Event Button -->
+          <button id="btnNewEvent" type="button"
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm active:scale-95 transition">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span>新增行程</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Mobile Search Bar -->
+      <div class="mt-2 md:hidden relative">
+        <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+        <input id="searchInputMobile" type="text" placeholder="搜尋行程或任務..."
+          class="w-full pl-8 pr-8 py-1.5 text-xs bg-slate-100 border border-transparent focus:bg-white focus:border-indigo-400 focus:outline-none rounded-lg" />
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <div class="flex-1 max-w-[1600px] w-full mx-auto flex relative">
+      <!-- Mobile Backdrop -->
+      <div id="sidebarBackdrop" class="hidden fixed inset-0 bg-slate-900/30 z-30 lg:hidden"></div>
+
+      <!-- Left Sidebar: Mini Calendar + Templates + Task Inbox + Categories -->
+      <aside id="sidebar"
+        class="fixed lg:static inset-y-0 left-0 z-40 w-72 sm:w-80 bg-white border-r border-slate-200 flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-200 ease-out overflow-y-auto">
+        <div class="p-4 space-y-5">
+          <!-- Mobile Close -->
+          <div class="flex items-center justify-between lg:hidden">
+            <span class="font-bold text-sm text-slate-800">行事曆與待辦工具箱</span>
+            <button id="btnCloseSidebar" type="button" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500">
+              <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+          </div>
+
+          <!-- Mini Calendar -->
+          <section>
+            <div class="flex items-center justify-between mb-2">
+              <span id="miniCalTitle" class="text-xs font-bold text-slate-700">2026年 12月</span>
+              <div class="flex items-center gap-0.5">
+                <button id="miniCalPrev" type="button" class="p-1 rounded hover:bg-slate-100 text-slate-500">
+                  <i data-lucide="chevron-left" class="w-3.5 h-3.5"></i>
+                </button>
+                <button id="miniCalNext" type="button" class="p-1 rounded hover:bg-slate-100 text-slate-500">
+                  <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+            <div class="grid grid-cols-7 text-center text-[11px] font-medium text-slate-400 mb-1">
+              <span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span>
+            </div>
+            <div id="miniCalGrid" class="grid grid-cols-7 gap-0.5 text-center text-xs"></div>
+          </section>
+
+          <!-- 1-Click Templates -->
+          <section>
+            <div class="flex items-center justify-between mb-2">
+              <h2 class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                <i data-lucide="zap" class="w-3.5 h-3.5 text-amber-500"></i>
+                一鍵排入常用時段
+              </h2>
+              <span class="text-[10px] text-slate-400">自動找空檔</span>
+            </div>
+            <div id="templateButtons" class="grid grid-cols-2 gap-1.5">
+              <button type="button" data-tpl="deepwork" class="tpl-btn px-2.5 py-2 rounded-lg border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/50 text-left transition">
+                <div class="text-xs font-semibold text-slate-800">深度工作</div>
+                <div class="text-[10px] text-slate-500">90 分鐘 · 工作</div>
+              </button>
+              <button type="button" data-tpl="meeting" class="tpl-btn px-2.5 py-2 rounded-lg border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/50 text-left transition">
+                <div class="text-xs font-semibold text-slate-800">快速對齊</div>
+                <div class="text-[10px] text-slate-500">30 分鐘 · 工作</div>
+              </button>
+              <button type="button" data-tpl="workout" class="tpl-btn px-2.5 py-2 rounded-lg border border-slate-200 hover:border-rose-300 hover:bg-rose-50/50 text-left transition">
+                <div class="text-xs font-semibold text-slate-800">運動伸展</div>
+                <div class="text-[10px] text-slate-500">60 分鐘 · 健康</div>
+              </button>
+              <button type="button" data-tpl="study" class="tpl-btn px-2.5 py-2 rounded-lg border border-slate-200 hover:border-amber-300 hover:bg-amber-50/50 text-left transition">
+                <div class="text-xs font-semibold text-slate-800">閱讀進修</div>
+                <div class="text-[10px] text-slate-500">45 分鐘 · 學習</div>
+              </button>
+            </div>
+          </section>
+
+          <!-- Task Backlog (Time-Blocking Inbox) -->
+          <section class="flex-1 flex flex-col">
+            <div class="flex items-center justify-between mb-2">
+              <h2 class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                <i data-lucide="inbox" class="w-3.5 h-3.5 text-indigo-600"></i>
+                待辦任務箱
+                <span id="taskCountBadge" class="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 font-semibold">0</span>
+              </h2>
+              <button id="btnTaskAISchedule" type="button" title="一鍵產生 AI 排程建議"
+                class="px-2 py-0.5 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-semibold flex items-center gap-1 transition">
+                <i data-lucide="sparkles" class="w-3 h-3 text-amber-600"></i>
+                智慧排程
+              </button>
+            </div>
+            <p class="text-[11px] text-slate-400 mb-2">拖曳任務到週時間軸，或點「排空檔」自動安排</p>
+
+            <!-- Quick Add Task Form -->
+            <form id="quickTaskForm" class="space-y-1.5 mb-3">
+              <div class="flex gap-1.5">
+                <input id="quickTaskInput" type="text" placeholder="輸入待辦事項..." required
+                  class="flex-1 px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-400" />
+                <button type="submit" title="加入待辦"
+                  class="px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg transition">
+                  新增
+                </button>
+              </div>
+              <div class="flex items-center gap-1.5 text-[11px]">
+                <select id="quickTaskDuration" class="px-2 py-1 border border-slate-200 rounded-md bg-white text-slate-600 focus:outline-none">
+                  <option value="30">30 分</option>
+                  <option value="60" selected>1 小時</option>
+                  <option value="90">1.5 小時</option>
+                  <option value="120">2 小時</option>
+                </select>
+                <select id="quickTaskCategory" class="flex-1 px-2 py-1 border border-slate-200 rounded-md bg-white text-slate-600 focus:outline-none">
+                  <option value="work">工作</option>
+                  <option value="personal">個人</option>
+                  <option value="health">健康</option>
+                  <option value="learning">學習</option>
+                  <option value="urgent">重要</option>
+                </select>
+              </div>
+            </form>
+
+            <div id="taskList" class="space-y-1.5 max-h-64 overflow-y-auto pr-0.5"></div>
+          </section>
+
+          <!-- External Calendar Sync Box -->
+          <section class="pt-2 border-t border-slate-100">
+            <button id="btnSidebarImportICS" type="button"
+              class="w-full px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50/60 hover:bg-indigo-100/70 text-indigo-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition">
+              <i data-lucide="calendar-plus" class="w-4 h-4"></i>
+              匯入外部行事曆 (.ics)
+            </button>
+          </section>
+
+          <!-- Category & Member Filters -->
+          <section class="pt-2 border-t border-slate-100 space-y-2.5">
+            <label class="flex items-center justify-between px-2 py-1.5 rounded-lg bg-indigo-50/60 border border-indigo-100 cursor-pointer text-xs">
+              <span class="font-semibold text-indigo-800 flex items-center gap-1.5">
+                <i data-lucide="user-check" class="w-3.5 h-3.5 text-indigo-600"></i>
+                只顯示我的行程與任務
+              </span>
+              <input id="chkOnlyMine" type="checkbox" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+            </label>
+            <div>
+              <h2 class="text-xs font-bold text-slate-700 mb-1.5">分類顯示篩選</h2>
+              <div id="categoryFilters" class="space-y-1"></div>
+            </div>
+          </section>
+        </div>
+      </aside>
+
+      <!-- Main Content Canvas -->
+      <main id="mainContent" class="flex-1 min-w-0 p-3 sm:p-5 overflow-x-hidden">
+        <!-- Rendered dynamically -->
+      </main>
+    </div>
+  </div>
+
+  <!-- Event Create/Edit Modal -->
+  <div id="eventModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-[1px]">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-100">
+        <h3 id="modalTitle" class="text-sm font-bold text-slate-900">新增行程</h3>
+        <button id="btnCloseModal" type="button" class="p-1 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <form id="eventForm" class="p-5 space-y-3.5 overflow-y-auto">
+        <input type="hidden" id="evId" />
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">標題 *</label>
+          <input id="evTitle" type="text" required placeholder="例如：產品設計評審、牙醫預約..."
+            class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
+        </div>
+
+        <div class="grid grid-cols-3 gap-2.5">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">日期 *</label>
+            <input id="evDate" type="date" required
+              class="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">分類</label>
+            <select id="evCategory"
+              class="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-xl bg-white focus:outline-none focus:border-indigo-500">
+              <option value="work">工作</option>
+              <option value="personal">個人</option>
+              <option value="health">健康</option>
+              <option value="learning">學習</option>
+              <option value="urgent">重要</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">負責人</label>
+            <select id="evOwner"
+              class="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-xl bg-white focus:outline-none focus:border-indigo-500"></select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2.5">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">開始時間</label>
+            <input id="evStart" type="time" required
+              class="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">結束時間</label>
+            <input id="evEnd" type="time" required
+              class="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">到期提醒</label>
+            <select id="evReminder" class="w-full px-2 py-2 text-xs border border-slate-200 rounded-xl bg-white focus:outline-none focus:border-indigo-500">
+              <option value="-1">不提醒</option>
+              <option value="0">準時</option>
+              <option value="5">5 分前</option>
+              <option value="10" selected>10 分前</option>
+              <option value="15">15 分前</option>
+              <option value="30">30 分前</option>
+              <option value="60">1 小時前</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Quick Duration Chips -->
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <span class="text-[11px] text-slate-400 mr-1">快速設定時長：</span>
+          <button type="button" data-dur="30" class="dur-chip px-2 py-0.5 text-[11px] rounded-md bg-slate-100 hover:bg-indigo-100 hover:text-indigo-700 transition">30分</button>
+          <button type="button" data-dur="60" class="dur-chip px-2 py-0.5 text-[11px] rounded-md bg-slate-100 hover:bg-indigo-100 hover:text-indigo-700 transition">1小時</button>
+          <button type="button" data-dur="90" class="dur-chip px-2 py-0.5 text-[11px] rounded-md bg-slate-100 hover:bg-indigo-100 hover:text-indigo-700 transition">1.5小時</button>
+          <button type="button" data-dur="120" class="dur-chip px-2 py-0.5 text-[11px] rounded-md bg-slate-100 hover:bg-indigo-100 hover:text-indigo-700 transition">2小時</button>
+        </div>
+
+        <!-- Conflict Warning -->
+        <div id="conflictWarning" class="hidden px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-start gap-2">
+          <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0 mt-0.5 text-amber-600"></i>
+          <span id="conflictText">此時段與現有行程重疊</span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">地點 / 會議連結</label>
+            <input id="evLocation" type="text" placeholder="選填：會議室或線上連結"
+              class="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">參與者</label>
+            <input id="evAttendees" type="text" placeholder="選填：例如設計團隊、Alex"
+              class="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
+          </div>
+        </div>
+
+        <div>
+          <div class="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
+            <label class="text-xs font-semibold text-slate-700 flex items-center gap-1">
+              <i data-lucide="notebook-pen" class="w-3.5 h-3.5 text-indigo-600"></i>
+              會議筆記 / Jot Notes
+            </label>
+            <div class="flex items-center gap-1 flex-wrap">
+              <button type="button" id="btnJotTimestamp" class="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 text-[11px] font-medium text-slate-600 transition">+ 時間戳記</button>
+              <button type="button" id="btnJotTodo" class="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 text-[11px] font-medium text-slate-600 transition">+ 待辦項</button>
+              <button type="button" id="btnJotDecision" class="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-amber-50 hover:text-amber-700 text-[11px] font-medium text-slate-600 transition">+ 決議</button>
+            </div>
+          </div>
+          <textarea id="evNotes" rows="5" placeholder="會議中隨時記下討論重點、決議，或輸入「- [ ] 事項」待會一鍵提取到待辦任務箱..."
+            class="w-full px-3 py-2 text-xs leading-relaxed border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 resize-y font-sans"></textarea>
+          <div class="flex items-center justify-between mt-1.5">
+            <span class="text-[11px] text-slate-400">小技巧：用 <code class="px-1 py-0.5 bg-slate-100 rounded text-slate-600">- [ ]</code> 寫下待辦，可直接轉入任務箱</span>
+            <div class="flex items-center gap-1.5">
+              <button type="button" id="btnOpenSeriesFromEvent" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-semibold transition flex items-center gap-1">
+                <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
+                同名會議彙整
+              </button>
+              <button type="button" id="btnExtractTodos" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold transition flex items-center gap-1">
+                <i data-lucide="list-plus" class="w-3.5 h-3.5"></i>
+                提取待辦到任務箱
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between pt-2 border-t border-slate-100">
+          <button id="btnDeleteEvent" type="button" class="hidden px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 transition">
+            刪除行程
+          </button>
+          <div class="flex items-center gap-2 ml-auto">
+            <button id="btnCancelModal" type="button" class="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition">
+              取消
+            </button>
+            <button type="submit" class="px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition">
+              儲存行程
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Import ICS Modal -->
+  <div id="importModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-[1px]">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-100">
+        <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+          <i data-lucide="calendar-plus" class="w-4 h-4 text-indigo-600"></i>
+          匯入外部行事曆 (.ics)
+        </h3>
+        <button id="btnCloseImportModal" type="button" class="p-1 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="p-5 space-y-4 overflow-y-auto text-xs">
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+          <div class="font-bold text-slate-800 flex items-center justify-between">
+            <span>你的外部行事曆連結 (Outlook / HKU)</span>
+            <span class="text-[10px] font-normal text-slate-500">可重複匯入、自動更新不重複</span>
+          </div>
+          <div id="savedIcsUrlsList" class="space-y-2"></div>
+          <p class="text-[11px] text-slate-500 leading-relaxed">
+            提示：若「嘗試抓取」因瀏覽器安全限制無法直接讀取，請點旁邊的「下載 .ics」，再到下方選擇剛下載的檔案即可完成匯入（已有會議筆記會自動保留）。
+          </p>
+        </div>
+
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <label class="font-bold text-slate-800">步驟：選擇或拖放 .ics 檔案匯入（支援多選）</label>
+            <select id="importCategorySelect" class="px-2 py-1 border border-slate-200 rounded-lg bg-white text-xs text-slate-700">
+              <option value="work">分類：工作</option>
+              <option value="learning">分類：學習</option>
+              <option value="personal">分類：個人</option>
+              <option value="urgent">分類：重要</option>
+            </select>
+          </div>
+          <label class="flex flex-col items-center justify-center gap-1.5 p-5 rounded-xl border-2 border-dashed border-indigo-200 bg-indigo-50/30 hover:bg-indigo-50/60 cursor-pointer transition text-center">
+            <i data-lucide="upload-cloud" class="w-6 h-6 text-indigo-600"></i>
+            <span class="font-semibold text-indigo-700">點擊選擇一個或多個 .ics 檔案</span>
+            <span class="text-[11px] text-slate-400">支援 Outlook、Google 日曆、Apple 日曆匯出的 .ics 格式</span>
+            <input id="importICSFileInput" type="file" accept=".ics,text/calendar" multiple class="hidden" />
+          </label>
+        </div>
+
+        <div id="importStatusBox" class="hidden px-3 py-2 rounded-xl text-xs"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- AI Smart Schedule Modal -->
+  <div id="aiScheduleModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-[1px]">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-100 bg-gradient-to-r from-amber-50/70 to-indigo-50/50">
+        <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+          <i data-lucide="sparkles" class="w-4 h-4 text-amber-600"></i>
+          AI 智慧排程建議
+        </h3>
+        <button id="btnCloseAIModal" type="button" class="p-1 rounded-lg hover:bg-white/80 text-slate-400 hover:text-slate-600">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4 overflow-y-auto text-xs">
+        <!-- Day Health Summary -->
+        <div id="aiHealthSummary" class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5"></div>
+
+        <!-- Strategy Selector -->
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="font-bold text-slate-700">排程策略：</span>
+          <div class="inline-flex rounded-xl bg-slate-100 p-1 text-[11px] font-medium">
+            <button type="button" data-ai-strategy="balanced" class="ai-strategy-btn px-2.5 py-1 rounded-lg transition">均衡分散</button>
+            <button type="button" data-ai-strategy="today_first" class="ai-strategy-btn px-2.5 py-1 rounded-lg transition">今日優先清空</button>
+            <button type="button" data-ai-strategy="deep_morning" class="ai-strategy-btn px-2.5 py-1 rounded-lg transition">上午深度專注</button>
+          </div>
+        </div>
+
+        <!-- Suggestions List -->
+        <div id="aiSuggestionsList" class="space-y-2"></div>
+      </div>
+
+      <div class="flex items-center justify-between px-5 py-3.5 border-t border-slate-100 bg-slate-50/60">
+        <span id="aiSelectedCount" class="text-xs text-slate-500">已選取 0 項建議</span>
+        <div class="flex items-center gap-2">
+          <button id="btnCancelAIModal" type="button" class="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-200/60 transition">
+            取消
+          </button>
+          <button id="btnApplyAISchedule" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition flex items-center gap-1.5">
+            <i data-lucide="check" class="w-3.5 h-3.5"></i>
+            套用排程建議
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Meeting Notes Digest Modal -->
+  <div id="digestModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-[1px]">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-100 bg-gradient-to-r from-emerald-50/70 to-indigo-50/40">
+        <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+          <i data-lucide="file-text" class="w-4 h-4 text-emerald-600"></i>
+          AI 會議紀錄彙整（同名會議自動整理）
+        </h3>
+        <button id="btnCloseDigestModal" type="button" class="p-1 rounded-lg hover:bg-white/80 text-slate-400 hover:text-slate-600">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4 overflow-y-auto text-xs">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <label class="font-bold text-slate-700 shrink-0">選擇要彙整的會議名稱：</label>
+          <select id="digestSeriesSelect" class="flex-1 px-3 py-2 border border-slate-200 rounded-xl bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:border-emerald-500"></select>
+        </div>
+
+        <div id="digestContentArea" class="space-y-4"></div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 border-t border-slate-100 bg-slate-50/70">
+        <button id="btnDigestExtractAllTodos" type="button" class="px-3 py-2 rounded-xl text-xs font-semibold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 transition flex items-center gap-1.5">
+          <i data-lucide="list-plus" class="w-3.5 h-3.5"></i>
+          將未完成待辦轉入任務箱
+        </button>
+        <div class="flex items-center gap-2 ml-auto">
+          <button id="btnCopyDigestMD" type="button" class="px-3.5 py-2 rounded-xl text-xs font-semibold border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 transition flex items-center gap-1.5">
+            <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+            複製 Markdown 總結
+          </button>
+          <button id="btnDownloadDigestMD" type="button" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition flex items-center gap-1.5">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+            下載 .md 紀錄
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Firebase Team Sync Modal -->
+  <div id="firebaseModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-[1px]">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-100 bg-gradient-to-r from-indigo-50/70 to-emerald-50/40">
+        <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+          <i data-lucide="cloud" class="w-4 h-4 text-indigo-600"></i>
+          Google Firebase 團隊即時同步設定
+        </h3>
+        <button id="btnCloseFbModal" type="button" class="p-1 rounded-lg hover:bg-white/80 text-slate-400 hover:text-slate-600">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4 overflow-y-auto text-xs">
+        <div id="fbStatusBanner" class="px-3 py-2.5 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-between">
+          <span>目前狀態：<strong id="fbStatusText">未連線（單機儲存）</strong></span>
+        </div>
+
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">團隊空間代碼 (Team Room ID) *</label>
+          <input id="fbRoomId" type="text" placeholder="例如：my-team-2026（同團隊填相同代碼即可共用）"
+            class="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
+          <p class="text-[11px] text-slate-400 mt-1">所有團隊成員只要填入同一組 Firebase Config 與相同的空間代碼，就能即時看到彼此的行程與會議筆記。</p>
+        </div>
+
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">貼上 Firebase Config *</label>
+          <textarea id="fbConfigInput" rows="6" placeholder="直接從 Firebase 後台複製 const firebaseConfig = { ... }; 或 JSON 貼到這裡即可..."
+            class="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 resize-y"></textarea>
+        </div>
+
+        <div class="p-3 rounded-xl bg-amber-50/70 border border-amber-200 text-[11px] text-amber-900 space-y-1 leading-relaxed">
+          <div class="font-bold">Firebase 後台快速檢查：</div>
+          <div>1. 建立專案後，點左側「Build → Firestore Database → 建立資料庫」（測試模式或開放 <code class="px-1 bg-white/80 rounded">pulsecal_rooms</code> 讀寫）。</div>
+          <div>2. 到「專案設定 → 您的應用程式 → 網頁 (&lt;/&gt;)」複製 <code class="px-1 bg-white/80 rounded">firebaseConfig</code> 貼到上方即可。</div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 border-t border-slate-100 bg-slate-50/70">
+        <button id="btnFbDisconnect" type="button" class="hidden px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 transition">
+          中斷同步
+        </button>
+        <div class="flex items-center gap-2 ml-auto">
+          <button id="btnCopyTeamConfig" type="button" class="px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 transition">
+            複製團隊設定
+          </button>
+          <button id="btnFbConnect" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition">
+            儲存並連線同步
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Personal Activity Stats Modal -->
+  <div id="statsModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-[1px]">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-100 bg-gradient-to-r from-indigo-50/70 to-violet-50/40">
+        <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+          <i data-lucide="bar-chart-3" class="w-4 h-4 text-indigo-600"></i>
+          個人與團隊活動統計
+        </h3>
+        <button id="btnCloseStatsModal" type="button" class="p-1 rounded-lg hover:bg-white/80 text-slate-400 hover:text-slate-600">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4 overflow-y-auto text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="font-bold text-slate-700">統計對象：</span>
+            <select id="statsMemberSelect" class="px-3 py-1.5 border border-slate-200 rounded-xl bg-white text-xs font-semibold text-slate-800"></select>
+          </div>
+          <div class="inline-flex rounded-xl bg-slate-100 p-1 text-[11px] font-medium">
+            <button type="button" data-stats-range="week" class="stats-range-btn px-2.5 py-1 rounded-lg transition">本週</button>
+            <button type="button" data-stats-range="month" class="stats-range-btn px-2.5 py-1 rounded-lg transition">本月</button>
+            <button type="button" data-stats-range="all" class="stats-range-btn px-2.5 py-1 rounded-lg transition">全部</button>
+          </div>
+        </div>
+
+        <div id="statsBodyArea" class="space-y-4"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // --- Constants & Categories ---
+      const STORAGE_KEY = 'pulsecal_state_v1';
+      const FB_STORAGE_KEY = 'pulsecal_firebase_cfg_v1';
+      const CATEGORIES = {
+        work:     { label: '工作', bg: 'bg-indigo-50',  border: 'border-indigo-200', text: 'text-indigo-700',  dot: 'bg-indigo-500',  solid: 'bg-indigo-600' },
+        personal: { label: '個人', bg: 'bg-emerald-50', border: 'border-emerald-200', text: 'text-emerald-700', dot: 'bg-emerald-500', solid: 'bg-emerald-600' },
+        health:   { label: '健康', bg: 'bg-rose-50',    border: 'border-rose-200',    text: 'text-rose-700',    dot: 'bg-rose-500',    solid: 'bg-rose-600' },
+        learning: { label: '學習', bg: 'bg-amber-50',   border: 'border-amber-200',   text: 'text-amber-800',   dot: 'bg-amber-500',   solid: 'bg-amber-600' },
+        urgent:   { label: '重要', bg: 'bg-violet-50',  border: 'border-violet-200',  text: 'text-violet-700',  dot: 'bg-violet-500',  solid: 'bg-violet-600' }
+      };
+
+      const TEMPLATES = {
+        deepwork: { title: '深度工作專注', duration: 90, category: 'work', notes: '關閉通知，專注完成核心產出' },
+        meeting:  { title: '快速同步會議', duration: 30, category: 'work', notes: '確認進度與阻礙' },
+        workout:  { title: '運動伸展', duration: 60, category: 'health', notes: '有氧或肌力訓練' },
+        study:    { title: '閱讀與筆記', duration: 45, category: 'learning', notes: '整理重點摘要' }
+      };
+
+      const START_HOUR = 6;
+      const END_HOUR = 23; // 06:00 - 23:00
+      const HOUR_HEIGHT = 56; // px per hour
+
+      // --- Date Helpers ---
+      function formatDateStr(d) {
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+      }
+
+      function parseDateStr(str) {
+        const [y, m, d] = str.split('-').map(Number);
+        return new Date(y, m - 1, d);
+      }
+
+      function addDays(date, n) {
+        const d = new Date(date);
+        d.setDate(d.getDate() + n);
+        return d;
+      }
+
+      function getWeekStart(date) {
+        const d = new Date(date);
+        const day = d.getDay(); // 0 = Sun
+        d.setDate(d.getDate() - day);
+        d.setHours(0, 0, 0, 0);
+        return d;
+      }
+
+      function timeToMinutes(t) {
+        if (!t || !t.includes(':')) return 0;
+        const [h, m] = t.split(':').map(Number);
+        return (h || 0) * 60 + (m || 0);
+      }
+
+      function minutesToTime(mins) {
+        const clamped = Math.max(0, Math.min(23 * 60 + 59, mins));
+        const h = Math.floor(clamped / 60);
+        const m = clamped % 60;
+        return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+      }
+
+      function generateId() {
+        return 'id_' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36);
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      // --- Initial Sample Data (Relative to Today) ---
+      function createDefaultData() {
+        const today = new Date();
+        const t0 = formatDateStr(today);
+        const t1 = formatDateStr(addDays(today, 1));
+        const t2 = formatDateStr(addDays(today, 2));
+        const tm1 = formatDateStr(addDays(today, -1));
+        const tm7 = formatDateStr(addDays(today, -7));
+        const tm3 = formatDateStr(addDays(today, -3));
+
+        return {
+          events: [
+            {
+              id: generateId(),
+              title: '每日晨間規劃與信件清理',
+              owner: 'Alex',
+              date: t0,
+              start: '09:00',
+              end: '09:30',
+              category: 'work',
+              location: '辦公桌',
+              notes: '檢視今日三大重點與急件',
+              completed: true
+            },
+            {
+              id: generateId(),
+              title: '深度工作：季度專案提案',
+              owner: 'Alex',
+              date: t0,
+              start: '10:00',
+              end: '11:30',
+              category: 'urgent',
+              location: '專注模式',
+              notes: '完成架構圖與第一版草稿',
+              completed: false
+            },
+            {
+              id: generateId(),
+              title: '團隊設計同步會議',
+              owner: 'Mia',
+              date: t0,
+              start: '14:00',
+              end: '15:00',
+              category: 'work',
+              location: '3F 會議室 B',
+              attendees: '設計團隊、PM',
+              notes: '[14:05] 確認新版時間軸間距與配色\n★ 決議：週五前完成互動原型\n- [ ] 寄出設計評審會議紀錄',
+              completed: false
+            },
+            {
+              id: generateId(),
+              title: '跑步與核心訓練',
+              owner: 'Alex',
+              date: t0,
+              start: '18:30',
+              end: '19:30',
+              category: 'health',
+              location: '大安森林公園',
+              notes: '慢跑 5 公里',
+              completed: false
+            },
+            {
+              id: generateId(),
+              title: '技術文章閱讀與筆記',
+              owner: 'Kevin',
+              date: t1,
+              start: '09:30',
+              end: '10:30',
+              category: 'learning',
+              location: '書房',
+              notes: '整理系統設計摘要',
+              completed: false
+            },
+            {
+              id: generateId(),
+              title: '牙科定期檢查',
+              date: t1,
+              start: '15:30',
+              end: '16:30',
+              category: 'personal',
+              location: '仁愛路牙醫診所',
+              notes: '記得帶健保卡',
+              completed: false
+            },
+            {
+              id: generateId(),
+              title: '週末採買與備餐',
+              date: t2,
+              start: '11:00',
+              end: '12:30',
+              category: 'personal',
+              location: '生鮮超市',
+              notes: '牛奶、雞胸肉、青菜、咖啡豆',
+              completed: false
+            },
+            {
+              id: generateId(),
+              title: '週報回顧與整理',
+              date: tm1,
+              start: '16:00',
+              end: '17:00',
+              category: 'work',
+              location: '線上',
+              notes: '彙整本週交付成果',
+              completed: true
+            },
+            {
+              id: generateId(),
+              title: '團隊設計同步會議',
+              date: tm7,
+              start: '14:00',
+              end: '15:00',
+              category: 'work',
+              location: '3F 會議室 B',
+              attendees: '設計團隊、PM',
+              notes: '[14:10] 討論新版行事曆資訊架構\n★ 決議：採用左側任務箱 + 右側週時間軸雙欄設計\n- [✓] 繪製首頁線框稿',
+              completed: true
+            },
+            {
+              id: generateId(),
+              title: '團隊設計同步會議',
+              date: tm3,
+              start: '14:00',
+              end: '15:00',
+              category: 'work',
+              location: '線上 Google Meet',
+              attendees: '設計團隊、PM、前端工程師',
+              notes: '[14:15] 檢視拖拽排程與會議筆記互動\n★ 決議：加上一鍵插入時間戳記與待辦提取\n- [ ] 測試手機版側邊欄收合流暢度',
+              completed: true
+            }
+          ],
+          tasks: [
+            { id: generateId(), title: '回覆客戶報價單', duration: 30, category: 'urgent', owner: 'Alex', done: false },
+            { id: generateId(), title: '整理下週簡報大綱', duration: 60, category: 'work', owner: 'Mia', done: false },
+            { id: generateId(), title: '預約下個月健康檢查', duration: 30, category: 'health', done: false },
+            { id: generateId(), title: '練習英文口說 45 分鐘', duration: 45, category: 'learning', done: false }
+          ],
+          top3: [
+            { id: generateId(), text: '完成季度專案提案第一版草稿', done: false },
+            { id: generateId(), text: '確認設計同步會議的修改清單', done: false },
+            { id: generateId(), text: '下班後慢跑 5 公里', done: false }
+          ]
+        };
+      }
+
+      // --- App State ---
+      const todayDate = new Date();
+      let state = {
+        view: 'week', // 'week' | 'month' | 'day' | 'agenda'
+        selectedDate: formatDateStr(todayDate),
+        miniCalDate: new Date(todayDate.getFullYear(), todayDate.getMonth(), 1),
+        searchQuery: '',
+        onlyMine: false,
+        currentUser: 'Alex',
+        members: ['Alex', 'Mia', 'Kevin'],
+        visibleCategories: { work: true, personal: true, health: true, learning: true, urgent: true },
+        events: [],
+        tasks: [],
+        top3: [],
+        icsUrls: [
+          {
+            id: 'hku_1',
+            label: 'HKU Outlook 行事曆 #1',
+            url: 'https://outlook.office365.com/owa/calendar/e47ba300c5934d9f9e0016be9059c0df@connect.hku.hk/58134f1e66c741bfadf1190faf0f94ef11145362314375354971/calendar.ics'
+          },
+          {
+            id: 'hku_2',
+            label: 'HKU Outlook 行事曆 #2',
+            url: 'https://outlook.office365.com/owa/calendar/e47ba300c5934d9f9e0016be9059c0df@connect.hku.hk/6f15b3fcd82747a38680bb45e65f6d7f17782428813274717048/calendar.ics'
+          }
+        ],
+        reminderSettings: {
+          sound: true,
+          defaultLead: 10
+        },
+        pomo: {
+          mode: 25, // minutes
+          remaining: 25 * 60,
+          running: false,
+          linkedTitle: ''
+        }
+      };
+
+      let pomoInterval = null;
+      let draggedTaskId = null;
+      let fbDb = null;
+      let fbUnsubscribe = null;
+      let fbConnected = false;
+      let isApplyingRemoteUpdate = false;
+      let fbSaveTimer = null;
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed.events)) state.events = parsed.events;
+            if (Array.isArray(parsed.tasks)) state.tasks = parsed.tasks;
+            if (Array.isArray(parsed.top3)) state.top3 = parsed.top3;
+            if (parsed.view) state.view = parsed.view;
+            if (parsed.visibleCategories) state.visibleCategories = { ...state.visibleCategories, ...parsed.visibleCategories };
+            if (parsed.reminderSettings) state.reminderSettings = { ...state.reminderSettings, ...parsed.reminderSettings };
+            if (Array.isArray(parsed.members) && parsed.members.length) state.members = parsed.members;
+            if (parsed.currentUser) state.currentUser = parsed.currentUser;
+            if (typeof parsed.onlyMine === 'boolean') state.onlyMine = parsed.onlyMine;
+            return;
+          }
+        } catch (e) {
+          // Ignore storage error
+        }
+        const def = createDefaultData();
+        state.events = def.events;
+        state.tasks = def.tasks;
+        state.top3 = def.top3;
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            view: state.view,
+            onlyMine: state.onlyMine,
+            currentUser: state.currentUser,
+            members: state.members,
+            visibleCategories: state.visibleCategories,
+            reminderSettings: state.reminderSettings,
+            events: state.events,
+            tasks: state.tasks,
+            top3: state.top3
+          }));
+        } catch (e) {
+          // Ignore storage error
+        }
+        if (fbConnected && fbDb && !isApplyingRemoteUpdate) {
+          clearTimeout(fbSaveTimer);
+          fbSaveTimer = setTimeout(pushStateToFirestore, 250);
+        }
+      }
+
+      function parseFirebaseConfigInput(rawText) {
+        const txt = String(rawText || '').trim();
+        if (!txt) return null;
+        try {
+          return JSON.parse(txt);
+        } catch (e) {
+          // Extract object literal from JS snippet (even if full Firebase SDK snippet with import { ... } is pasted)
+          const match = txt.match(/firebaseConfig\s*=\s*(\{[\s\S]*?\})/) || txt.match(/(\{[^{}]*"?apiKey"?\s*:[\s\S]*?\})/);
+          if (!match) return null;
+          const objText = match[1] || match[0]
+            .replace(/\/\/.*$/gm, '')
+            .replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":')
+            .replace(/'([^']*)'/g, '"$1"')
+            .replace(/,\s*}/g, '}');
+          try {
+            return JSON.parse(objText);
+          } catch (e2) {
+            return null;
+          }
+        }
+      }
+
+      function getSavedFbSettings() {
+        try {
+          const raw = localStorage.getItem(FB_STORAGE_KEY);
+          return raw ? JSON.parse(raw) : null;
+        } catch (e) {
+          return null;
+        }
+      }
+
+      function updateCloudSyncUI(connected, roomId = '', errText = '') {
+        const btn = document.getElementById('btnCloudSync');
+        const label = document.getElementById('cloudSyncLabel');
+        const icon = document.getElementById('cloudSyncIcon');
+        const banner = document.getElementById('fbStatusBanner');
+        const statusText = document.getElementById('fbStatusText');
+        const discBtn = document.getElementById('btnFbDisconnect');
+
+        if (connected) {
+          btn.className = 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold transition';
+          icon.setAttribute('data-lucide', 'cloud');
+          icon.className = 'w-3.5 h-3.5 text-emerald-600';
+          label.textContent = `已同步 (${roomId})`;
+          if (banner) banner.className = 'px-3 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 flex items-center justify-between';
+          if (statusText) statusText.textContent = `即時同步中 · 空間「${roomId}」`;
+          if (discBtn) discBtn.classList.remove('hidden');
+        } else {
+          btn.className = 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-semibold transition';
+          icon.setAttribute('data-lucide', 'cloud-off');
+          icon.className = 'w-3.5 h-3.5 text-slate-400';
+          label.textContent = errText ? '連線失敗' : '單機模式';
+          if (banner) banner.className = errText
+            ? 'px-3 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 flex items-center justify-between'
+            : 'px-3 py-2.5 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-between';
+          if (statusText) statusText.textContent = errText || '未連線（單機儲存）';
+          if (discBtn) discBtn.classList.add('hidden');
+        }
+        if (window.lucide) window.lucide.createIcons();
+      }
+
+      async function pushStateToFirestore() {
+        const cfg = getSavedFbSettings();
+        if (!fbDb || !cfg || !cfg.roomId) return;
+        try {
+          await fbDb.collection('pulsecal_rooms').doc(cfg.roomId).set({
+            events: state.events,
+            tasks: state.tasks,
+            top3: state.top3,
+            members: state.members,
+            updatedAt: Date.now()
+          }, { merge: true });
+        } catch (err) {
+          showToast('雲端同步寫入失敗，請檢查 Firestore 權限規則', 'warning');
+        }
+      }
+
+      function disconnectFirebase(silent = false) {
+        if (fbUnsubscribe) {
+          fbUnsubscribe();
+          fbUnsubscribe = null;
+        }
+        fbConnected = false;
+        fbDb = null;
+        try { localStorage.removeItem(FB_STORAGE_KEY); } catch (e) {}
+        updateCloudSyncUI(false);
+        if (!silent) showToast('已中斷 Firebase 同步，切回單機模式', 'info');
+      }
+
+      async function connectToFirebase(config, roomId, isAutoInit = false) {
+        if (typeof window.firebase === 'undefined') {
+          updateCloudSyncUI(false, '', 'Firebase SDK 載入失敗（請檢查網路）');
+          return;
+        }
+        if (!config || !config.apiKey || !config.projectId || !roomId) {
+          updateCloudSyncUI(false, '', '設定格式不完整（需含 apiKey、projectId 與空間代碼）');
+          return;
+        }
+        try {
+          if (fbUnsubscribe) { fbUnsubscribe(); fbUnsubscribe = null; }
+          if (window.firebase.apps && window.firebase.apps.length > 0) {
+            await Promise.all(window.firebase.apps.map(app => app.delete()));
+          }
+          const app = window.firebase.initializeApp(config);
+          fbDb = app.firestore();
+          const docRef = fbDb.collection('pulsecal_rooms').doc(roomId);
+
+          const snap = await docRef.get();
+          if (!snap.exists) {
+            await docRef.set({
+              events: state.events,
+              tasks: state.tasks,
+              top3: state.top3,
+              updatedAt: Date.now()
+            });
+          } else {
+            const remote = snap.data();
+            isApplyingRemoteUpdate = true;
+            if (Array.isArray(remote.events)) state.events = remote.events;
+            if (Array.isArray(remote.tasks)) state.tasks = remote.tasks;
+            if (Array.isArray(remote.top3)) state.top3 = remote.top3;
+            if (Array.isArray(remote.members) && remote.members.length) state.members = remote.members;
+            isApplyingRemoteUpdate = false;
+            saveState();
+            render();
+          }
+
+          fbUnsubscribe = docRef.onSnapshot((docSnap) => {
+            if (!docSnap.exists || docSnap.metadata.hasPendingWrites) return;
+            const remote = docSnap.data();
+            isApplyingRemoteUpdate = true;
+            if (Array.isArray(remote.events)) state.events = remote.events;
+            if (Array.isArray(remote.tasks)) state.tasks = remote.tasks;
+            if (Array.isArray(remote.top3)) state.top3 = remote.top3;
+            saveState();
+            render();
+            isApplyingRemoteUpdate = false;
+            showToast('已即時同步團隊最新更動', 'info');
+          }, (err) => {
+            updateCloudSyncUI(false, '', 'Firestore 權限或連線錯誤');
+          });
+
+          fbConnected = true;
+          try {
+            localStorage.setItem(FB_STORAGE_KEY, JSON.stringify({ config, roomId }));
+          } catch (e) {}
+          updateCloudSyncUI(true, roomId);
+          if (!isAutoInit) showToast(`已連線至團隊空間「${roomId}」`, 'success');
+        } catch (err) {
+          fbConnected = false;
+          updateCloudSyncUI(false, '', '連線失敗：' + (err.message || '請檢查 Config'));
+          if (!isAutoInit) showToast('Firebase 連線失敗，請檢查設定或 Firestore 規則', 'warning');
+        }
+      }
+
+      // --- Toast Notification ---
+      function showToast(msg, type = 'info') {
+        const container = document.getElementById('toastContainer');
+        const el = document.createElement('div');
+        const colors = type === 'success'
+          ? 'bg-emerald-600 text-white'
+          : type === 'warning'
+            ? 'bg-amber-600 text-white'
+            : 'bg-slate-900 text-white';
+        el.className = `${colors} px-3.5 py-2 rounded-xl shadow-lg text-xs font-medium flex items-center gap-2 pointer-events-auto transition-opacity duration-300`;
+        el.textContent = msg;
+        container.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          setTimeout(() => el.remove(), 300);
+        }, 2600);
+      }
+
+      // --- Smart Free Slot Finder ---
+      function findNextFreeSlot(dateStr, durationMins) {
+        const dayEvents = state.events
+          .filter(ev => ev.date === dateStr)
+          .map(ev => ({ start: timeToMinutes(ev.start), end: timeToMinutes(ev.end) }))
+          .sort((a, b) => a.start - b.start);
+
+        let candidateStart = 9 * 60; // 09:00
+        if (dateStr === formatDateStr(new Date())) {
+          const now = new Date();
+          const nowMins = Math.ceil((now.getHours() * 60 + now.getMinutes()) / 30) * 30;
+          candidateStart = Math.max(candidateStart, nowMins);
+        }
+
+        const dayLimit = 22 * 60;
+        for (const ev of dayEvents) {
+          if (candidateStart + durationMins <= ev.start) {
+            return { start: minutesToTime(candidateStart), end: minutesToTime(candidateStart + durationMins) };
+          }
+          if (ev.end > candidateStart) {
+            candidateStart = ev.end;
+          }
+        }
+        if (candidateStart + durationMins <= dayLimit) {
+          return { start: minutesToTime(candidateStart), end: minutesToTime(candidateStart + durationMins) };
+        }
+        return null;
+      }
+
+      // --- Filtering ---
+      function getFilteredEvents() {
+        const q = state.searchQuery.trim().toLowerCase();
+        return state.events.filter(ev => {
+          if (!state.visibleCategories[ev.category]) return false;
+          if (state.onlyMine && (ev.owner || state.currentUser) !== state.currentUser) return false;
+          if (!q) return true;
+          return (
+            ev.title.toLowerCase().includes(q) ||
+            (ev.location && ev.location.toLowerCase().includes(q)) ||
+            (ev.attendees && ev.attendees.toLowerCase().includes(q)) ||
+            (ev.notes && ev.notes.toLowerCase().includes(q))
+          );
+        });
+      }
+
+      // --- Render All ---
+      function render() {
+        renderHeader();
+        renderMiniCal();
+        renderTaskList();
+        renderCategoryFilters();
+        renderMainView();
+        if (window.lucide) {
+          window.lucide.createIcons();
+        }
+      }
+
+      function renderHeader() {
+        const sel = parseDateStr(state.selectedDate);
+        const y = sel.getFullYear();
+        const m = sel.getMonth() + 1;
+        const headerEl = document.getElementById('headerDateTitle');
+
+        if (state.view === 'week') {
+          const ws = getWeekStart(sel);
+          const we = addDays(ws, 6);
+          if (ws.getMonth() === we.getMonth()) {
+            headerEl.textContent = `${ws.getFullYear()}年 ${ws.getMonth() + 1}月`;
+          } else {
+            headerEl.textContent = `${ws.getFullYear()}年 ${ws.getMonth() + 1}月 - ${we.getMonth() + 1}月`;
+          }
+        } else if (state.view === 'day') {
+          const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
+          headerEl.textContent = `${y}年 ${m}月 ${sel.getDate()}日 (週${weekdays[sel.getDay()]})`;
+        } else {
+          headerEl.textContent = `${y}年 ${m}月`;
+        }
+
+        document.querySelectorAll('.view-tab').forEach(btn => {
+          const active = btn.dataset.view === state.view;
+          btn.className = active
+            ? 'view-tab px-2.5 py-1.5 rounded-lg bg-white text-indigo-600 font-semibold shadow-sm transition'
+            : 'view-tab px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition';
+        });
+      }
+
+      function renderMiniCal() {
+        const mc = state.miniCalDate;
+        const y = mc.getFullYear();
+        const m = mc.getMonth();
+        document.getElementById('miniCalTitle').textContent = `${y}年 ${m + 1}月`;
+
+        const firstDay = new Date(y, m, 1);
+        const startOffset = firstDay.getDay();
+        const daysInMonth = new Date(y, m + 1, 0).getDate();
+        const todayStr = formatDateStr(new Date());
+
+        const eventDates = new Set(state.events.map(e => e.date));
+        let html = '';
+
+        for (let i = 0; i < startOffset; i++) {
+          html += '<div></div>';
+        }
+        for (let d = 1; d <= daysInMonth; d++) {
+          const dStr = formatDateStr(new Date(y, m, d));
+          const isSelected = dStr === state.selectedDate;
+          const isToday = dStr === todayStr;
+          const hasEv = eventDates.has(dStr);
+
+          let cls = 'relative py-1 rounded-lg text-[11px] font-medium transition ';
+          if (isSelected) {
+            cls += 'bg-indigo-600 text-white font-bold shadow-sm';
+          } else if (isToday) {
+            cls += 'bg-indigo-50 text-indigo-700 font-bold';
+          } else {
+            cls += 'hover:bg-slate-100 text-slate-700';
+          }
+          html += `<button type="button" data-minidate="${dStr}" class="${cls}">
+            ${d}
+            ${hasEv && !isSelected ? '<span class="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-indigo-400"></span>' : ''}
+          </button>`;
+        }
+        document.getElementById('miniCalGrid').innerHTML = html;
+      }
+
+      function renderTaskList() {
+        const q = state.searchQuery.trim().toLowerCase();
+        const tasks = state.tasks.filter(t => {
+          if (state.onlyMine && (t.owner || state.currentUser) !== state.currentUser) return false;
+          return !q || t.title.toLowerCase().includes(q);
+        });
+        const activeCount = state.tasks.filter(t => !t.done).length;
+        document.getElementById('taskCountBadge').textContent = String(activeCount);
+
+        const listEl = document.getElementById('taskList');
+        if (tasks.length === 0) {
+          listEl.innerHTML = `<div class="text-center py-4 text-xs text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">目前沒有待辦任務</div>`;
+          return;
+        }
+
+        listEl.innerHTML = tasks.map(t => {
+          const cat = CATEGORIES[t.category] || CATEGORIES.work;
+          return `
+            <div draggable="true" data-task-id="${t.id}"
+              class="task-card group flex items-start gap-2 p-2 rounded-xl border ${t.done ? 'bg-slate-50 border-slate-100 opacity-60' : 'bg-white border-slate-200 hover:border-indigo-300 shadow-2xs'} cursor-grab active:cursor-grabbing transition">
+              <button type="button" data-toggle-task="${t.id}" class="mt-0.5 shrink-0 text-slate-400 hover:text-indigo-600">
+                <i data-lucide="${t.done ? 'check-circle-2' : 'circle'}" class="w-4 h-4 ${t.done ? 'text-emerald-500' : ''}"></i>
+              </button>
+              <div class="flex-1 min-w-0">
+                <div class="text-xs font-medium text-slate-800 truncate ${t.done ? 'line-through' : ''}">${escapeHtml(t.title)}</div>
+                <div class="flex items-center gap-1.5 mt-1">
+                  <span class="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded ${cat.bg} ${cat.text} font-medium">
+                    <span class="w-1.5 h-1.5 rounded-full ${cat.dot}"></span>${cat.label}
+                  </span>
+                  <span class="text-[10px] text-slate-400">${t.duration}分</span>
+                  ${t.owner ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-medium">${escapeHtml(t.owner)}</span>` : ''}
+                </div>
+              </div>
+              <div class="flex items-center gap-0.5 shrink-0">
+                ${!t.done ? `<button type="button" data-schedule-task="${t.id}" title="自動排入今日空檔"
+                  class="px-1.5 py-1 rounded-md text-[10px] font-semibold bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition">
+                  排空檔
+                </button>` : ''}
+                <button type="button" data-delete-task="${t.id}" title="刪除"
+                  class="p-1 rounded-md text-slate-300 hover:text-rose-500 opacity-0 group-hover:opacity-100 transition">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      function renderCategoryFilters() {
+        const container = document.getElementById('categoryFilters');
+        container.innerHTML = Object.entries(CATEGORIES).map(([key, cat]) => {
+          const checked = state.visibleCategories[key];
+          return `
+            <button type="button" data-cat-toggle="${key}"
+              class="w-full flex items-center justify-between px-2 py-1.5 rounded-lg hover:bg-slate-50 text-xs transition">
+              <span class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full ${cat.dot} ${checked ? 'opacity-100' : 'opacity-30'}"></span>
+                <span class="${checked ? 'text-slate-700 font-medium' : 'text-slate-400 line-through'}">${cat.label}</span>
+              </span>
+              <i data-lucide="${checked ? 'eye' : 'eye-off'}" class="w-3.5 h-3.5 text-slate-400"></i>
+            </button>
+          `;
+        }).join('');
+      }
+
+      function renderMainView() {
+        const main = document.getElementById('mainContent');
+        if (state.view === 'week') renderWeekView(main);
+        else if (state.view === 'month') renderMonthView(main);
+        else if (state.view === 'day') renderDayFocusView(main);
+        else renderAgendaView(main);
+      }
+
+      // --- 1. Week Timeline View ---
+      function renderWeekView(container) {
+        const sel = parseDateStr(state.selectedDate);
+        const ws = getWeekStart(sel);
+        const days = Array.from({ length: 7 }, (_, i) => addDays(ws, i));
+        const weekdays = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
+        const todayStr = formatDateStr(new Date());
+        const filtered = getFilteredEvents();
+
+        const totalHeight = (END_HOUR - START_HOUR + 1) * HOUR_HEIGHT;
+
+        // Current time indicator
+        const now = new Date();
+        const nowMins = now.getHours() * 60 + now.getMinutes();
+        const showNowLine = nowMins >= START_HOUR * 60 && nowMins <= (END_HOUR + 1) * 60;
+        const nowTop = ((nowMins - START_HOUR * 60) / 60) * HOUR_HEIGHT;
+
+        let headerCols = days.map(d => {
+          const dStr = formatDateStr(d);
+          const isToday = dStr === todayStr;
+          const isSel = dStr === state.selectedDate;
+          return `
+            <button type="button" data-select-day="${dStr}"
+              class="py-2 text-center border-l border-slate-200 transition hover:bg-slate-50 ${isSel ? 'bg-indigo-50/40' : ''}">
+              <div class="text-[11px] font-medium ${isToday ? 'text-indigo-600' : 'text-slate-500'}">${weekdays[d.getDay()]}</div>
+              <div class="inline-flex items-center justify-center w-7 h-7 mt-0.5 rounded-full text-sm font-bold ${isToday ? 'bg-indigo-600 text-white' : isSel ? 'bg-slate-800 text-white' : 'text-slate-800'}">
+                ${d.getDate()}
+              </div>
+            </button>
+          `;
+        }).join('');
+
+        let timeLabels = '';
+        for (let h = START_HOUR; h <= END_HOUR; h++) {
+          timeLabels += `<div style="height:${HOUR_HEIGHT}px" class="pr-2 text-right text-[11px] text-slate-400 font-medium -translate-y-2">${String(h).padStart(2, '0')}:00</div>`;
+        }
+
+        let dayCols = days.map(d => {
+          const dStr = formatDateStr(d);
+          const dayEvs = filtered.filter(e => e.date === dStr);
+          const isToday = dStr === todayStr;
+
+          let slotsHtml = '';
+          for (let h = START_HOUR; h <= END_HOUR; h++) {
+            slotsHtml += `<div data-slot-date="${dStr}" data-slot-hour="${h}" style="height:${HOUR_HEIGHT}px"
+              class="week-slot border-b border-slate-100 time-slot-hover cursor-pointer transition"></div>`;
+          }
+
+          let eventsHtml = dayEvs.map(ev => {
+            const cat = CATEGORIES[ev.category] || CATEGORIES.work;
+            const sMins = Math.max(START_HOUR * 60, timeToMinutes(ev.start));
+            const eMins = Math.min((END_HOUR + 1) * 60, Math.max(sMins + 20, timeToMinutes(ev.end)));
+            const top = ((sMins - START_HOUR * 60) / 60) * HOUR_HEIGHT;
+            const height = Math.max(24, ((eMins - sMins) / 60) * HOUR_HEIGHT - 2);
+
+            return `
+              <div data-edit-event="${ev.id}" style="top:${top}px; height:${height}px"
+                class="absolute left-1 right-1 z-10 rounded-lg border ${cat.bg} ${cat.border} ${cat.text} px-2 py-1 overflow-hidden shadow-2xs hover:shadow-md cursor-pointer transition ${ev.completed ? 'opacity-60' : ''}">
+                <div class="flex items-center justify-between gap-1">
+                  <span class="text-[11px] font-bold truncate ${ev.completed ? 'line-through' : ''}">${escapeHtml(ev.title)}</span>
+                  <button type="button" data-toggle-ev="${ev.id}" title="標記完成" class="shrink-0 hover:scale-110 transition">
+                    <i data-lucide="${ev.completed ? 'check-circle-2' : 'circle'}" class="w-3.5 h-3.5"></i>
+                  </button>
+                </div>
+                ${height >= 38 ? `<div class="text-[10px] opacity-80 truncate flex items-center gap-1"><span>${ev.start} - ${ev.end}</span>${ev.notes ? '<i data-lucide="notebook-pen" class="w-3 h-3 shrink-0 opacity-80" title="有會議筆記"></i>' : ''}</div>` : ''}
+              </div>
+            `;
+          }).join('');
+
+          return `
+            <div class="relative border-l border-slate-200 ${isToday ? 'bg-indigo-50/15' : ''}" style="height:${totalHeight}px">
+              ${slotsHtml}
+              ${isToday && showNowLine ? `<div style="top:${nowTop}px" class="absolute left-0 right-0 z-20 pointer-events-none flex items-center">
+                <span class="w-2 h-2 rounded-full bg-rose-500 -ml-1"></span>
+                <div class="flex-1 h-0.5 bg-rose-500"></div>
+              </div>` : ''}
+              ${eventsHtml}
+            </div>
+          `;
+        }).join('');
+
+        container.innerHTML = `
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden flex flex-col">
+            <div class="overflow-x-auto">
+              <div class="min-w-[680px]">
+                <!-- Week Day Headers -->
+                <div class="grid grid-cols-[56px_repeat(7,1fr)] border-b border-slate-200 bg-white">
+                  <div class="flex items-center justify-center text-[10px] text-slate-400 font-medium">GMT+8</div>
+                  ${headerCols}
+                </div>
+                <!-- Time Grid -->
+                <div class="max-h-[72vh] overflow-y-auto">
+                  <div class="grid grid-cols-[56px_repeat(7,1fr)] pt-2">
+                    <div class="select-none">${timeLabels}</div>
+                    ${dayCols}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      // --- 2. Month View ---
+      function renderMonthView(container) {
+        const sel = parseDateStr(state.selectedDate);
+        const y = sel.getFullYear();
+        const m = sel.getMonth();
+        const firstDay = new Date(y, m, 1);
+        const startOffset = firstDay.getDay();
+        const daysInMonth = new Date(y, m + 1, 0).getDate();
+        const todayStr = formatDateStr(new Date());
+        const filtered = getFilteredEvents();
+
+        const cells = [];
+        for (let i = 0; i < startOffset; i++) {
+          const prevD = addDays(firstDay, i - startOffset);
+          cells.push({ date: prevD, inMonth: false });
+        }
+        for (let d = 1; d <= daysInMonth; d++) {
+          cells.push({ date: new Date(y, m, d), inMonth: true });
+        }
+        while (cells.length % 7 !== 0) {
+          const last = cells[cells.length - 1].date;
+          cells.push({ date: addDays(last, 1), inMonth: false });
+        }
+
+        const gridHtml = cells.map(({ date, inMonth }) => {
+          const dStr = formatDateStr(date);
+          const isToday = dStr === todayStr;
+          const isSel = dStr === state.selectedDate;
+          const dayEvs = filtered
+            .filter(e => e.date === dStr)
+            .sort((a, b) => timeToMinutes(a.start) - timeToMinutes(b.start));
+
+          const pills = dayEvs.slice(0, 3).map(ev => {
+            const cat = CATEGORIES[ev.category] || CATEGORIES.work;
+            return `
+              <div data-edit-event="${ev.id}"
+                class="px-1.5 py-0.5 rounded text-[11px] font-medium truncate cursor-pointer ${cat.bg} ${cat.text} border ${cat.border} ${ev.completed ? 'line-through opacity-60' : ''}">
+                <span class="font-semibold">${ev.start}</span> ${escapeHtml(ev.title)}
+              </div>
+            `;
+          }).join('');
+
+          const extra = dayEvs.length > 3 ? `<div class="text-[10px] text-slate-400 font-medium pl-1">+ 還有 ${dayEvs.length - 3} 項</div>` : '';
+
+          return `
+            <div data-month-day="${dStr}"
+              class="min-h-[104px] p-1.5 border-b border-r border-slate-100 flex flex-col gap-1 transition cursor-pointer hover:bg-slate-50 ${!inMonth ? 'bg-slate-50/60 text-slate-400' : 'bg-white'} ${isSel ? 'ring-2 ring-inset ring-indigo-500/40 bg-indigo-50/20' : ''}">
+              <div class="flex items-center justify-between">
+                <span class="w-6 h-6 inline-flex items-center justify-center rounded-full text-xs font-bold ${isToday ? 'bg-indigo-600 text-white' : ''}">
+                  ${date.getDate()}
+                </span>
+                <button type="button" data-quick-add-day="${dStr}" title="新增行程"
+                  class="opacity-0 hover:opacity-100 focus:opacity-100 p-0.5 rounded hover:bg-indigo-100 text-indigo-600 transition">
+                  <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+              <div class="space-y-1">${pills}${extra}</div>
+            </div>
+          `;
+        }).join('');
+
+        container.innerHTML = `
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            <div class="grid grid-cols-7 bg-slate-50 border-b border-slate-200 text-center text-xs font-semibold text-slate-500 py-2">
+              <div>週日</div><div>週一</div><div>週二</div><div>週三</div><div>週四</div><div>週五</div><div>週六</div>
+            </div>
+            <div class="grid grid-cols-7 border-l border-slate-100">
+              ${gridHtml}
+            </div>
+          </div>
+        `;
+      }
+
+      // --- 3. Day Focus View (Timeline + Top 3 + Pomodoro) ---
+      function renderDayFocusView(container) {
+        const dStr = state.selectedDate;
+        const dayEvs = getFilteredEvents()
+          .filter(e => e.date === dStr)
+          .sort((a, b) => timeToMinutes(a.start) - timeToMinutes(b.start));
+
+        const doneCount = dayEvs.filter(e => e.completed).length;
+        const totalMins = dayEvs.reduce((sum, e) => sum + Math.max(0, timeToMinutes(e.end) - timeToMinutes(e.start)), 0);
+        const totalHrs = (totalMins / 60).toFixed(1);
+
+        const mins = String(Math.floor(state.pomo.remaining / 60)).padStart(2, '0');
+        const secs = String(state.pomo.remaining % 60).padStart(2, '0');
+
+        const evListHtml = dayEvs.length === 0
+          ? `<div class="text-center py-10 text-sm text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+              這天還沒有安排行程，點擊右上角「新增行程」或從左側待辦排入空檔！
+            </div>`
+          : dayEvs.map(ev => {
+              const cat = CATEGORIES[ev.category] || CATEGORIES.work;
+              return `
+                <div class="flex items-start gap-3 p-3 rounded-xl border ${cat.border} ${cat.bg} transition">
+                  <button type="button" data-toggle-ev="${ev.id}" class="mt-0.5 shrink-0 ${cat.text}">
+                    <i data-lucide="${ev.completed ? 'check-circle-2' : 'circle'}" class="w-5 h-5"></i>
+                  </button>
+                  <div class="flex-1 min-w-0 cursor-pointer" data-edit-event="${ev.id}">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-sm font-bold ${cat.text} ${ev.completed ? 'line-through opacity-60' : ''}">${escapeHtml(ev.title)}</span>
+                      <span class="text-xs font-semibold ${cat.text} shrink-0">${ev.start} - ${ev.end}</span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-0.5">
+                      ${ev.location ? `<div class="text-xs text-slate-600 flex items-center gap-1"><i data-lucide="map-pin" class="w-3 h-3"></i>${escapeHtml(ev.location)}</div>` : ''}
+                      ${ev.attendees ? `<div class="text-xs text-slate-600 flex items-center gap-1"><i data-lucide="users" class="w-3 h-3"></i>${escapeHtml(ev.attendees)}</div>` : ''}
+                      ${ev.owner ? `<div class="text-xs text-indigo-700 font-semibold flex items-center gap-1"><i data-lucide="user" class="w-3 h-3"></i>${escapeHtml(ev.owner)}</div>` : ''}
+                    </div>
+                    ${ev.notes ? `<div class="text-xs text-slate-600 mt-1.5 p-2 rounded-lg bg-white/70 border border-slate-200/70 whitespace-pre-line leading-relaxed">${escapeHtml(ev.notes)}</div>` : ''}
+                  </div>
+                  <div class="flex flex-col sm:flex-row gap-1 shrink-0">
+                    <button type="button" data-jot-event="${ev.id}" title="快速記會議筆記"
+                      class="px-2 py-1 rounded-lg bg-white/90 hover:bg-white text-[11px] font-semibold text-indigo-700 border border-indigo-200 transition flex items-center gap-1">
+                      <i data-lucide="notebook-pen" class="w-3 h-3"></i>
+                      筆記
+                    </button>
+                    <button type="button" data-focus-ev="${escapeHtml(ev.title)}" title="設為專注目標"
+                      class="px-2 py-1 rounded-lg bg-white/80 hover:bg-white text-[11px] font-semibold text-slate-700 border border-slate-200 transition">
+                      專注
+                    </button>
+                  </div>
+                </div>
+              `;
+            }).join('');
+
+        const top3Html = state.top3.map((item, idx) => `
+          <div class="flex items-center gap-2 p-2 rounded-xl bg-slate-50 border border-slate-200">
+            <button type="button" data-toggle-top3="${item.id}" class="shrink-0 text-slate-400 hover:text-indigo-600">
+              <i data-lucide="${item.done ? 'check-square' : 'square'}" class="w-4 h-4 ${item.done ? 'text-emerald-600' : ''}"></i>
+            </button>
+            <input type="text" data-edit-top3="${item.id}" value="${escapeHtml(item.text)}" placeholder="今日重點 #${idx + 1}"
+              class="flex-1 bg-transparent text-xs font-medium text-slate-800 focus:outline-none ${item.done ? 'line-through text-slate-400' : ''}" />
+          </div>
+        `).join('');
+
+        container.innerHTML = `
+          <div class="grid grid-cols-1 xl:grid-cols-3 gap-5">
+            <!-- Left 2 cols: Day Schedule -->
+            <div class="xl:col-span-2 bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                <div>
+                  <h2 class="text-base font-bold text-slate-900">單日時間軸 (${dStr})</h2>
+                  <p class="text-xs text-slate-500 mt-0.5">共 ${dayEvs.length} 項行程 · 已排程 ${totalHrs} 小時 · 已完成 ${doneCount} 項</p>
+                </div>
+                <button type="button" data-quick-add-day="${dStr}"
+                  class="px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs font-semibold transition">
+                  + 新增當日行程
+                </button>
+              </div>
+              <div class="space-y-2.5">${evListHtml}</div>
+            </div>
+
+            <!-- Right col: Top 3 Priorities + Pomodoro Timer -->
+            <div class="space-y-5">
+              <!-- Top 3 -->
+              <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-3">
+                <h3 class="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                  <i data-lucide="target" class="w-4 h-4 text-rose-500"></i>
+                  今日三大核心重點
+                </h3>
+                <div class="space-y-2">${top3Html}</div>
+              </div>
+
+              <!-- Pomodoro Focus Timer -->
+              <div class="bg-slate-900 text-white rounded-2xl p-5 shadow-sm space-y-4">
+                <div class="flex items-center justify-between">
+                  <h3 class="text-sm font-bold flex items-center gap-1.5">
+                    <i data-lucide="timer" class="w-4 h-4 text-indigo-400"></i>
+                    專注計時器
+                  </h3>
+                  <div class="flex gap-1 text-[11px]">
+                    <button type="button" data-pomo-mode="25" class="px-2 py-0.5 rounded ${state.pomo.mode === 25 ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300'}">25分</button>
+                    <button type="button" data-pomo-mode="45" class="px-2 py-0.5 rounded ${state.pomo.mode === 45 ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300'}">45分</button>
+                    <button type="button" data-pomo-mode="5" class="px-2 py-0.5 rounded ${state.pomo.mode === 5 ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300'}">休息5分</button>
+                  </div>
+                </div>
+                ${state.pomo.linkedTitle ? `<div class="text-xs text-indigo-300 truncate">目前專注：${escapeHtml(state.pomo.linkedTitle)}</div>` : '<div class="text-xs text-slate-400">可從左側行程點選「專注」綁定目標</div>'}
+                <div id="pomoDisplay" class="text-4xl font-mono font-bold tracking-wider text-center py-2">${mins}:${secs}</div>
+                <div class="flex items-center justify-center gap-2">
+                  <button id="btnPomoToggle" type="button" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold transition">
+                    ${state.pomo.running ? '暫停' : '開始專注'}
+                  </button>
+                  <button id="btnPomoReset" type="button" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 transition">
+                    重設
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      // --- 4. Agenda List View ---
+      function renderAgendaView(container) {
+        const filtered = getFilteredEvents()
+          .slice()
+          .sort((a, b) => a.date.localeCompare(b.date) || timeToMinutes(a.start) - timeToMinutes(b.start));
+
+        if (filtered.length === 0) {
+          container.innerHTML = `<div class="bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm text-slate-400">沒有符合條件的行程</div>`;
+          return;
+        }
+
+        const grouped = {};
+        filtered.forEach(ev => {
+          if (!grouped[ev.date]) grouped[ev.date] = [];
+          grouped[ev.date].push(ev);
+        });
+
+        const weekdays = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
+        const todayStr = formatDateStr(new Date());
+
+        const sections = Object.entries(grouped).map(([dateStr, evs]) => {
+          const d = parseDateStr(dateStr);
+          const isToday = dateStr === todayStr;
+          const rows = evs.map(ev => {
+            const cat = CATEGORIES[ev.category] || CATEGORIES.work;
+            return `
+              <div data-edit-event="${ev.id}" class="flex items-center gap-3 p-3 rounded-xl hover:bg-slate-50 border border-slate-100 cursor-pointer transition">
+                <button type="button" data-toggle-ev="${ev.id}" class="shrink-0 text-slate-400 hover:text-indigo-600">
+                  <i data-lucide="${ev.completed ? 'check-circle-2' : 'circle'}" class="w-4 h-4 ${ev.completed ? 'text-emerald-500' : ''}"></i>
+                </button>
+                <span class="w-24 shrink-0 text-xs font-semibold text-slate-500">${ev.start} - ${ev.end}</span>
+                <span class="w-2.5 h-2.5 rounded-full ${cat.dot} shrink-0"></span>
+                <div class="flex-1 min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-sm font-semibold text-slate-800 truncate ${ev.completed ? 'line-through opacity-60' : ''}">${escapeHtml(ev.title)}</span>
+                    ${ev.notes ? '<span class="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0"><i data-lucide="notebook-pen" class="w-2.5 h-2.5"></i>筆記</span>' : ''}
+                  </div>
+                  ${(ev.location || ev.attendees) ? `<div class="text-xs text-slate-400 truncate">${[ev.location, ev.attendees].filter(Boolean).map(escapeHtml).join(' · ')}</div>` : ''}
+                </div>
+                <button type="button" data-jot-event="${ev.id}" title="編輯會議筆記"
+                  class="px-2 py-1 rounded-lg text-[11px] font-medium text-indigo-600 hover:bg-indigo-50 shrink-0 transition">
+                  記筆記
+                </button>
+                ${ev.owner ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold shrink-0">${escapeHtml(ev.owner)}</span>` : ''}
+                <span class="text-[11px] px-2 py-0.5 rounded-md ${cat.bg} ${cat.text} font-medium shrink-0">${cat.label}</span>
+              </div>
+            `;
+          }).join('');
+
+          return `
+            <div class="space-y-2">
+              <div class="flex items-center gap-2 text-xs font-bold ${isToday ? 'text-indigo-600' : 'text-slate-600'}">
+                <span>${dateStr} (${weekdays[d.getDay()]})</span>
+                ${isToday ? '<span class="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 text-[10px]">今天</span>' : ''}
+              </div>
+              <div class="space-y-1.5">${rows}</div>
+            </div>
+          `;
+        }).join('');
+
+        container.innerHTML = `
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-xs space-y-6">
+            ${sections}
+          </div>
+        `;
+      }
+
+      // --- Modal Controls ---
+      function openEventModal(opts = {}) {
+        const modal = document.getElementById('eventModal');
+        const ev = opts.id ? state.events.find(e => e.id === opts.id) : null;
+
+        document.getElementById('modalTitle').textContent = ev ? '編輯行程' : '新增行程';
+        document.getElementById('evId').value = ev ? ev.id : '';
+        document.getElementById('evTitle').value = ev ? ev.title : (opts.title || '');
+        document.getElementById('evDate').value = ev ? ev.date : (opts.date || state.selectedDate);
+        document.getElementById('evCategory').value = ev ? ev.category : (opts.category || 'work');
+        const ownerSel = document.getElementById('evOwner');
+        const ownerOpts = Array.from(new Set([...state.members, ev?.owner].filter(Boolean)));
+        ownerSel.innerHTML = ownerOpts.map(m => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('');
+        ownerSel.value = ev && ev.owner ? ev.owner : state.currentUser;
+        document.getElementById('evStart').value = ev ? ev.start : (opts.start || '09:00');
+        document.getElementById('evEnd').value = ev ? ev.end : (opts.end || '10:00');
+        document.getElementById('evReminder').value = ev && ev.reminder !== undefined ? String(ev.reminder) : String(state.reminderSettings.defaultLead ?? 10);
+        document.getElementById('evLocation').value = ev ? (ev.location || '') : '';
+        document.getElementById('evAttendees').value = ev ? (ev.attendees || '') : '';
+        document.getElementById('evNotes').value = ev ? (ev.notes || '') : '';
+
+        const delBtn = document.getElementById('btnDeleteEvent');
+        if (ev) delBtn.classList.remove('hidden');
+        else delBtn.classList.add('hidden');
+
+        checkModalConflict();
+        modal.classList.remove('hidden');
+        if (opts.focusNotes) {
+          const notesEl = document.getElementById('evNotes');
+          notesEl.focus();
+          notesEl.setSelectionRange(notesEl.value.length, notesEl.value.length);
+        } else {
+          document.getElementById('evTitle').focus();
+        }
+        if (window.lucide) window.lucide.createIcons();
+      }
+
+      function closeEventModal() {
+        document.getElementById('eventModal').classList.add('hidden');
+      }
+
+      function checkModalConflict() {
+        const id = document.getElementById('evId').value;
+        const date = document.getElementById('evDate').value;
+        const startM = timeToMinutes(document.getElementById('evStart').value);
+        const endM = timeToMinutes(document.getElementById('evEnd').value);
+        const warnBox = document.getElementById('conflictWarning');
+        const warnText = document.getElementById('conflictText');
+
+        if (!date || endM <= startM) {
+          warnBox.classList.add('hidden');
+          return;
+        }
+        const overlaps = state.events.filter(ev => {
+          if (ev.id === id || ev.date !== date) return false;
+          const s = timeToMinutes(ev.start);
+          const e = timeToMinutes(ev.end);
+          return startM < e && endM > s;
+        });
+
+        if (overlaps.length > 0) {
+          warnText.textContent = `注意：此時段與「${overlaps[0].title}」(${overlaps[0].start}-${overlaps[0].end}) 重疊`;
+          warnBox.classList.remove('hidden');
+        } else {
+          warnBox.classList.add('hidden');
+        }
+      }
+
+      // --- Export ICS ---
+      function exportICS() {
+        const lines = [
+          'BEGIN:VCALENDAR',
+          'VERSION:2.0',
+          'PRODID:-//PulseCal//Practical Calendar//ZH-TW'
+        ];
+        state.events.forEach(ev => {
+          const dt = ev.date.replace(/-/g, '');
+          const st = ev.start.replace(':', '') + '00';
+          const en = ev.end.replace(':', '') + '00';
+          lines.push('BEGIN:VEVENT');
+          lines.push(`UID:${ev.id}@pulsecal`);
+          lines.push(`DTSTART:${dt}T${st}`);
+          lines.push(`DTEND:${dt}T${en}`);
+          lines.push(`SUMMARY:${ev.title.replace(/\n/g, ' ')}`);
+          if (ev.location) lines.push(`LOCATION:${ev.location.replace(/\n/g, ' ')}`);
+          if (ev.notes) lines.push(`DESCRIPTION:${ev.notes.replace(/\r?\n/g, '\\n')}`);
+          const rem = ev.reminder !== undefined ? Number(ev.reminder) : 10;
+          if (rem >= 0) {
+            lines.push('BEGIN:VALARM');
+            lines.push('ACTION:DISPLAY');
+            lines.push(`DESCRIPTION:${ev.title.replace(/\n/g, ' ')}`);
+            lines.push(`TRIGGER:-PT${rem}M`);
+            lines.push('END:VALARM');
+          }
+          lines.push('END:VEVENT');
+        });
+        lines.push('END:VCALENDAR');
+
+        const blob = new Blob([lines.join('\r\n')], { type: 'text/calendar;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `pulsecal_${formatDateStr(new Date())}.ics`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('已匯出 .ics 行事曆檔案', 'success');
+      }
+
+      // --- Import ICS Parser ---
+      function parseICSDateValue(rawKey, rawVal) {
+        const val = rawVal.trim();
+        // All-day: YYYYMMDD
+        if (/^\d{8}$/.test(val)) {
+          const y = val.slice(0, 4), m = val.slice(4, 6), d = val.slice(6, 8);
+          return { date: `${y}-${m}-${d}`, time: null, allDay: true };
+        }
+        // DateTime: YYYYMMDDTHHMMSS(Z)
+        const m = val.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z)?$/);
+        if (!m) return null;
+        const [, y, mo, d, hh, mm, ss, isUtc] = m;
+        if (isUtc) {
+          const dt = new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(hh), Number(mm), Number(ss)));
+          return {
+            date: formatDateStr(dt),
+            time: `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`,
+            allDay: false
+          };
+        }
+        return {
+          date: `${y}-${mo}-${d}`,
+          time: `${hh}:${mm}`,
+          allDay: false
+        };
+      }
+
+      function unescapeICSText(txt) {
+        return String(txt || '')
+          .replace(/\\n/gi, '\n')
+          .replace(/\\,/g, ',')
+          .replace(/\\;/g, ';')
+          .replace(/\\\\/g, '\\')
+          .trim();
+      }
+
+      function importICSContent(icsText, defaultCategory = 'work') {
+        // Unfold RFC 5545 folded lines
+        const unfolded = icsText.replace(/\r?\n[ \t]/g, '');
+        const lines = unfolded.split(/\r?\n/);
+        let inEvent = false;
+        let cur = null;
+        let added = 0;
+        let updated = 0;
+
+        for (const line of lines) {
+          if (line === 'BEGIN:VEVENT') {
+            inEvent = true;
+            cur = {};
+          } else if (line === 'END:VEVENT') {
+            if (cur && cur.dtstart && cur.summary) {
+              const startInfo = parseICSDateValue(cur.dtstartKey, cur.dtstart);
+              const endInfo = cur.dtend ? parseICSDateValue(cur.dtendKey, cur.dtend) : null;
+              if (startInfo) {
+                const startT = startInfo.allDay ? '09:00' : startInfo.time;
+                let endT = startInfo.allDay ? '10:00' : (endInfo && !endInfo.allDay ? endInfo.time : minutesToTime(timeToMinutes(startT) + 60));
+                if (timeToMinutes(endT) <= timeToMinutes(startT)) {
+                  endT = minutesToTime(Math.min(23 * 60 + 59, timeToMinutes(startT) + 60));
+                }
+                const title = unescapeICSText(cur.summary);
+                const location = unescapeICSText(cur.location || '');
+                const desc = unescapeICSText(cur.description || '');
+                const uid = (cur.uid || `${startInfo.date}_${startT}_${title}`).trim();
+
+                const existing = state.events.find(e => e.icsUid === uid);
+                if (existing) {
+                  existing.title = title;
+                  existing.date = startInfo.date;
+                  existing.start = startT;
+                  existing.end = endT;
+                  existing.location = location;
+                  if (!existing.notes && desc) existing.notes = desc;
+                  updated += 1;
+                } else {
+                  state.events.push({
+                    id: generateId(),
+                    icsUid: uid,
+                    title,
+                    date: startInfo.date,
+                    start: startT,
+                    end: endT,
+                    category: defaultCategory,
+                    location,
+                    attendees: '',
+                    notes: desc,
+                    completed: false
+                  });
+                  added += 1;
+                }
+              }
+            }
+            inEvent = false;
+            cur = null;
+          } else if (inEvent && cur) {
+            const idx = line.indexOf(':');
+            if (idx === -1) continue;
+            const fullKey = line.slice(0, idx);
+            const val = line.slice(idx + 1);
+            const baseKey = fullKey.split(';')[0].toUpperCase();
+            if (baseKey === 'SUMMARY') cur.summary = val;
+            else if (baseKey === 'DTSTART') { cur.dtstartKey = fullKey; cur.dtstart = val; }
+            else if (baseKey === 'DTEND') { cur.dtendKey = fullKey; cur.dtend = val; }
+            else if (baseKey === 'LOCATION') cur.location = val;
+            else if (baseKey === 'DESCRIPTION') cur.description = val;
+            else if (baseKey === 'UID') cur.uid = val;
+          }
+        }
+        return { added, updated };
+      }
+
+      function renderImportModalList() {
+        const listEl = document.getElementById('savedIcsUrlsList');
+        if (!listEl) return;
+        listEl.innerHTML = state.icsUrls.map(item => `
+          <div class="flex items-center justify-between gap-2 p-2 rounded-lg bg-white border border-slate-200">
+            <div class="min-w-0 flex-1">
+              <div class="font-semibold text-slate-800 truncate">${escapeHtml(item.label)}</div>
+              <div class="text-[10px] text-slate-400 truncate">${escapeHtml(item.url)}</div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <a href="${escapeHtml(item.url)}" target="_blank" rel="noopener"
+                class="px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold transition">
+                下載 .ics
+              </a>
+              <button type="button" data-fetch-ics="${escapeHtml(item.url)}"
+                class="px-2 py-1 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold transition">
+                嘗試抓取
+              </button>
+            </div>
+          </div>
+        `).join('');
+      }
+
+      function openImportModal() {
+        renderImportModalList();
+        const box = document.getElementById('importStatusBox');
+        box.classList.add('hidden');
+        document.getElementById('importModal').classList.remove('hidden');
+        if (window.lucide) window.lucide.createIcons();
+      }
+
+      function closeImportModal() {
+        document.getElementById('importModal').classList.add('hidden');
+      }
+
+      // --- AI Smart Scheduling Engine ---
+      let aiStrategy = 'balanced';
+      let aiCurrentSuggestions = [];
+
+      function getDayFreeGaps(dateStr, virtualEvents = []) {
+        const allEvs = state.events.concat(virtualEvents)
+          .filter(ev => ev.date === dateStr)
+          .map(ev => ({ start: timeToMinutes(ev.start), end: timeToMinutes(ev.end) }))
+          .sort((a, b) => a.start - b.start);
+
+        let cursor = 9 * 60; // 09:00
+        if (dateStr === formatDateStr(new Date())) {
+          const now = new Date();
+          const nowMins = Math.ceil((now.getHours() * 60 + now.getMinutes()) / 30) * 30;
+          cursor = Math.max(cursor, nowMins);
+        }
+        const dayEnd = 21 * 60 + 30; // 21:30
+        const gaps = [];
+
+        for (const ev of allEvs) {
+          if (ev.start > cursor) {
+            gaps.push({ start: cursor, end: Math.min(ev.start, dayEnd) });
+          }
+          // Add 15-min buffer after existing event
+          cursor = Math.max(cursor, ev.end + 15);
+        }
+        if (cursor < dayEnd) {
+          gaps.push({ start: cursor, end: dayEnd });
+        }
+        return gaps.filter(g => g.end - g.start >= 30);
+      }
+
+      function scoreGapForTask(gap, task, dateIdx, strategy) {
+        const gapLen = gap.end - gap.start;
+        if (gapLen < task.duration) return -Infinity;
+
+        let candidateStart = gap.start;
+        // For health/workout, prefer late afternoon/evening (17:30+) if gap spans it
+        if (task.category === 'health' && gap.end >= 17 * 60 + 30 + task.duration && gap.start < 17 * 60 + 30) {
+          candidateStart = 17 * 60 + 30;
+        }
+        // For learning, prefer morning or evening (19:00+)
+        if (task.category === 'learning' && gap.end >= 19 * 60 + task.duration && gap.start < 19 * 60 && gap.start >= 13 * 60) {
+          candidateStart = 19 * 60;
+        }
+
+        let score = 100;
+        const hour = Math.floor(candidateStart / 60);
+
+        // Date preference
+        if (strategy === 'today_first') {
+          score -= dateIdx * 40;
+        } else {
+          score -= dateIdx * 15;
+        }
+
+        // Time-of-day matching
+        if (task.category === 'urgent' || task.category === 'work') {
+          if (hour >= 9 && hour < 12) score += (strategy === 'deep_morning' ? 45 : 28);
+          else if (hour >= 14 && hour < 17) score += 15;
+        }
+        if (task.category === 'health') {
+          if (hour >= 17 && hour <= 20) score += 35;
+          else if (hour >= 12 && hour < 14) score += 10;
+        }
+        if (task.category === 'learning') {
+          if (hour >= 19 || hour < 11) score += 25;
+        }
+        if (task.duration <= 30) {
+          // Prefer snug gaps so we don't fragment huge blocks
+          if (gapLen <= 60) score += 22;
+        } else if (task.duration >= 60) {
+          if (gapLen >= 90) score += 15;
+        }
+
+        return { score, start: candidateStart, end: candidateStart + task.duration };
+      }
+
+      function buildAIScheduleSuggestions() {
+        const pending = state.tasks.filter(t => !t.done).slice();
+        const catWeight = { urgent: 5, work: 4, learning: 3, health: 2, personal: 1 };
+        pending.sort((a, b) => (catWeight[b.category] || 0) - (catWeight[a.category] || 0) || b.duration - a.duration);
+
+        const baseDate = parseDateStr(state.selectedDate);
+        const dayOffsets = aiStrategy === 'today_first' ? [0, 1, 2] : [0, 1, 2, 3];
+        const candidateDates = dayOffsets.map(n => formatDateStr(addDays(baseDate, n)));
+        const virtualEvents = [];
+        const suggestions = [];
+
+        for (const task of pending) {
+          let best = null;
+          for (let dIdx = 0; dIdx < candidateDates.length; dIdx++) {
+            const dStr = candidateDates[dIdx];
+            // Check daily load in balanced mode
+            const dayPlannedMins = state.events.concat(virtualEvents)
+              .filter(e => e.date === dStr)
+              .reduce((sum, e) => sum + Math.max(0, timeToMinutes(e.end) - timeToMinutes(e.start)), 0);
+            if (aiStrategy === 'balanced' && dayPlannedMins > 360 && dIdx < candidateDates.length - 1) {
+              continue; // Avoid overloading a >6h day in balanced mode
+            }
+
+            const gaps = getDayFreeGaps(dStr, virtualEvents);
+            for (const g of gaps) {
+              const res = scoreGapForTask(g, task, dIdx, aiStrategy);
+              if (res !== -Infinity && (!best || res.score > best.score)) {
+                best = { ...res, date: dStr, dateIdx: dIdx, gapLen: g.end - g.start };
+              }
+            }
+            if (best && aiStrategy === 'today_first' && dIdx === 0) break;
+          }
+
+          if (best) {
+            const startStr = minutesToTime(best.start);
+            const endStr = minutesToTime(best.end);
+            const hour = Math.floor(best.start / 60);
+
+            let reason = '保留 15 分鐘緩衝，填入合適空檔';
+            if (task.category === 'urgent') reason = '高優先事項，優先安插在近期可用時段';
+            else if (task.category === 'health' && hour >= 17) reason = '安排在傍晚下班/課後最佳運動時段';
+            else if (task.category === 'learning' && (hour >= 19 || hour < 11)) reason = '安插於較少干擾的晨間或晚間進修時段';
+            else if (task.duration <= 30 && best.gapLen <= 60) reason = '利用零碎空檔處理短任務，保留完整專注區塊';
+            else if (hour >= 9 && hour < 12) reason = '安排在上午高專注黃金時段';
+            else if (best.dateIdx > 0) reason = '今日時段較滿，順延至隔日空檔維持節奏';
+
+            virtualEvents.push({ date: best.date, start: startStr, end: endStr });
+            suggestions.push({
+              taskId: task.id,
+              title: task.title,
+              category: task.category,
+              duration: task.duration,
+              date: best.date,
+              start: startStr,
+              end: endStr,
+              reason,
+              selected: true
+            });
+          }
+        }
+        return suggestions;
+      }
+
+      function renderAIScheduleModal() {
+        const dStr = state.selectedDate;
+        const dayEvs = state.events.filter(e => e.date === dStr);
+        const plannedMins = dayEvs.reduce((sum, e) => sum + Math.max(0, timeToMinutes(e.end) - timeToMinutes(e.start)), 0);
+        const gaps = getDayFreeGaps(dStr);
+        const freeMins = gaps.reduce((sum, g) => sum + (g.end - g.start), 0);
+        const maxGap = gaps.reduce((mx, g) => Math.max(mx, g.end - g.start), 0);
+
+        document.getElementById('aiHealthSummary').innerHTML = `
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-slate-800">${dStr} 時間負荷分析</span>
+            <span class="text-[11px] px-2 py-0.5 rounded-full ${plannedMins > 360 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700'} font-semibold">
+              ${plannedMins > 360 ? '行程偏滿' : '節奏適中'}
+            </span>
+          </div>
+          <div class="grid grid-cols-3 gap-2 pt-1 text-center">
+            <div class="p-2 rounded-lg bg-white border border-slate-200">
+              <div class="text-[10px] text-slate-400">已排程</div>
+              <div class="font-bold text-slate-800">${(plannedMins / 60).toFixed(1)} 小時</div>
+            </div>
+            <div class="p-2 rounded-lg bg-white border border-slate-200">
+              <div class="text-[10px] text-slate-400">可用空檔</div>
+              <div class="font-bold text-indigo-600">${(freeMins / 60).toFixed(1)} 小時</div>
+            </div>
+            <div class="p-2 rounded-lg bg-white border border-slate-200">
+              <div class="text-[10px] text-slate-400">最長連續空檔</div>
+              <div class="font-bold text-emerald-600">${(maxGap / 60).toFixed(1)} 小時</div>
+            </div>
+          </div>
+        `;
+
+        document.querySelectorAll('.ai-strategy-btn').forEach(btn => {
+          const active = btn.dataset.aiStrategy === aiStrategy;
+          btn.className = active
+            ? 'ai-strategy-btn px-2.5 py-1 rounded-lg bg-white text-indigo-600 font-semibold shadow-2xs transition'
+            : 'ai-strategy-btn px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 transition';
+        });
+
+        const listEl = document.getElementById('aiSuggestionsList');
+        if (aiCurrentSuggestions.length === 0) {
+          listEl.innerHTML = `<div class="text-center py-8 text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">待辦任務箱目前沒有未完成任務，新增待辦後即可產生 AI 排程建議！</div>`;
+        } else {
+          listEl.innerHTML = aiCurrentSuggestions.map((s, idx) => {
+            const cat = CATEGORIES[s.category] || CATEGORIES.work;
+            return `
+              <label class="flex items-start gap-3 p-3 rounded-xl border ${s.selected ? 'border-indigo-200 bg-indigo-50/30' : 'border-slate-200 bg-white opacity-60'} cursor-pointer transition">
+                <input type="checkbox" data-ai-idx="${idx}" ${s.selected ? 'checked' : ''} class="mt-1 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+                <div class="flex-1 min-w-0">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-bold text-slate-800 truncate">${escapeHtml(s.title)}</span>
+                    <span class="text-[11px] font-semibold text-indigo-700 shrink-0">${s.date} ${s.start}-${s.end}</span>
+                  </div>
+                  <div class="flex items-center gap-2 mt-1">
+                    <span class="text-[10px] px-1.5 py-0.5 rounded ${cat.bg} ${cat.text} font-medium">${cat.label} · ${s.duration}分</span>
+                    <span class="text-[11px] text-slate-500">${escapeHtml(s.reason)}</span>
+                  </div>
+                </div>
+              </label>
+            `;
+          }).join('');
+        }
+
+        const selCount = aiCurrentSuggestions.filter(s => s.selected).length;
+        document.getElementById('aiSelectedCount').textContent = `已選取 ${selCount} 項建議`;
+        if (window.lucide) window.lucide.createIcons();
+      }
+
+      function openAIScheduleModal() {
+        aiCurrentSuggestions = buildAIScheduleSuggestions();
+        renderAIScheduleModal();
+        document.getElementById('aiScheduleModal').classList.remove('hidden');
+      }
+
+      function closeAIScheduleModal() {
+        document.getElementById('aiScheduleModal').classList.add('hidden');
+      }
+
+      // --- AI Meeting Notes Digest Engine ---
+      let currentDigestTitle = '';
+      let currentDigestMarkdown = '';
+
+      function getMeetingSeriesGroups() {
+        const groups = {};
+        state.events.forEach(ev => {
+          const key = (ev.title || '').trim();
+          if (!key) return;
+          if (!groups[key]) groups[key] = [];
+          groups[key].push(ev);
+        });
+        // Sort each series chronologically
+        Object.values(groups).forEach(arr => {
+          arr.sort((a, b) => a.date.localeCompare(b.date) || timeToMinutes(a.start) - timeToMinutes(b.start));
+        });
+        return groups;
+      }
+
+      function analyzeMeetingSeries(title) {
+        const groups = getMeetingSeriesGroups();
+        const occurrences = groups[title] || [];
+        const attendeesSet = new Set();
+        const decisions = [];
+        const openTodos = [];
+        const doneTodos = [];
+        const timeline = [];
+
+        occurrences.forEach(ev => {
+          if (ev.attendees) {
+            ev.attendees.split(/[,，、;；]/).map(x => x.trim()).filter(Boolean).forEach(a => attendeesSet.add(a));
+          }
+          const rawNotes = (ev.notes || '').trim();
+          const noteLines = rawNotes ? rawNotes.split(/\r?\n/).map(l => l.trim()).filter(Boolean) : [];
+          const discussionLines = [];
+
+          noteLines.forEach(line => {
+            const decMatch = line.match(/^(?:★\s*)?(?:決議|決定|結論)[：:]\s*(.+)$/);
+            const openMatch = line.match(/^-\s*\[\s*\]\s*(.+)$/);
+            const doneMatch = line.match(/^-\s*\[[✓xX]\]\s*(.+)$/);
+
+            if (decMatch) {
+              decisions.push({ date: ev.date, text: decMatch[1].trim() });
+            } else if (openMatch) {
+              openTodos.push({ date: ev.date, text: openMatch[1].trim(), category: ev.category || 'work' });
+            } else if (doneMatch) {
+              doneTodos.push({ date: ev.date, text: doneMatch[1].trim() });
+            } else {
+              discussionLines.push(line);
+            }
+          });
+
+          timeline.push({
+            id: ev.id,
+            date: ev.date,
+            start: ev.start,
+            end: ev.end,
+            location: ev.location || '',
+            attendees: ev.attendees || '',
+            discussionLines,
+            hasRawNotes: Boolean(rawNotes)
+          });
+        });
+
+        // Build clean Markdown summary for copy/download
+        const mdLines = [
+          `# ${title} — 歷次會議紀錄彙整`,
+          `- **開會次數**：共 ${occurrences.length} 次（${occurrences[0]?.date || ''} ~ ${occurrences[occurrences.length - 1]?.date || ''}）`,
+          attendeesSet.size ? `- **參與者**：${Array.from(attendeesSet).join('、')}` : '',
+          '',
+          '## ★ 歷次關鍵決議',
+          decisions.length ? decisions.map(d => `- [${d.date}] ${d.text}`).join('\n') : '- （尚無標註「★ 決議：」的項目）',
+          '',
+          '## 待辦追蹤清單',
+          openTodos.length ? openTodos.map(t => `- [ ] [${t.date}] ${t.text}`).join('\n') : '',
+          doneTodos.length ? doneTodos.map(t => `- [x] [${t.date}] ${t.text}`).join('\n') : '',
+          (!openTodos.length && !doneTodos.length) ? '- （尚無「- [ ]」待辦事項）' : '',
+          '',
+          '## 逐次會議討論紀錄'
+        ].filter(x => x !== '');
+
+        timeline.forEach((item, idx) => {
+          mdLines.push(`### ${idx + 1}. ${item.date} (${item.start}-${item.end})${item.location ? ' · ' + item.location : ''}`);
+          if (item.discussionLines.length) {
+            item.discussionLines.forEach(l => mdLines.push(`- ${l}`));
+          } else {
+            mdLines.push('- （無額外討論筆記）');
+          }
+          mdLines.push('');
+        });
+
+        currentDigestMarkdown = mdLines.join('\n');
+        return { occurrences, attendees: Array.from(attendeesSet), decisions, openTodos, doneTodos, timeline };
+      }
+
+      function renderDigestModal(preferredTitle = '') {
+        const groups = getMeetingSeriesGroups();
+        const titles = Object.keys(groups).sort((a, b) => groups[b].length - groups[a].length || a.localeCompare(b));
+        const selectEl = document.getElementById('digestSeriesSelect');
+
+        if (titles.length === 0) {
+          selectEl.innerHTML = '<option value="">目前沒有任何行程</option>';
+          document.getElementById('digestContentArea').innerHTML = '<div class="text-center py-8 text-slate-400">請先新增行程與會議筆記後再進行彙整。</div>';
+          return;
+        }
+
+        if (preferredTitle && groups[preferredTitle]) {
+          currentDigestTitle = preferredTitle;
+        } else if (!currentDigestTitle || !groups[currentDigestTitle]) {
+          currentDigestTitle = titles[0];
+        }
+
+        selectEl.innerHTML = titles.map(t => {
+          const count = groups[t].length;
+          const noteCount = groups[t].filter(e => e.notes && e.notes.trim()).length;
+          return `<option value="${escapeHtml(t)}" ${t === currentDigestTitle ? 'selected' : ''}>${escapeHtml(t)}（共 ${count} 次 · ${noteCount} 次有筆記）</option>`;
+        }).join('');
+
+        const data = analyzeMeetingSeries(currentDigestTitle);
+        const area = document.getElementById('digestContentArea');
+
+        const decisionsHtml = data.decisions.length
+          ? data.decisions.map(d => `<li class="flex items-start gap-2"><span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold shrink-0">${d.date}</span><span class="text-slate-800">${escapeHtml(d.text)}</span></li>`).join('')
+          : '<li class="text-slate-400">尚無標註「★ 決議：」的項目，在會議筆記中點擊「+ 決議」即可自動收錄到此區。</li>';
+
+        const todosHtml = (data.openTodos.length || data.doneTodos.length)
+          ? [
+              ...data.openTodos.map(t => `<li class="flex items-start gap-2"><span class="text-rose-500 font-bold shrink-0">○</span><span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">${t.date}</span><span class="text-slate-800 font-medium">${escapeHtml(t.text)}</span></li>`),
+              ...data.doneTodos.map(t => `<li class="flex items-start gap-2 opacity-60"><span class="text-emerald-600 font-bold shrink-0">✓</span><span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 shrink-0">${t.date}</span><span class="line-through text-slate-500">${escapeHtml(t.text)}</span></li>`)
+            ].join('')
+          : '<li class="text-slate-400">尚無「- [ ]」待辦事項。</li>';
+
+        const timelineHtml = data.timeline.map((item, idx) => `
+          <div class="p-3 rounded-xl bg-white border border-slate-200 space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="font-bold text-slate-800">#${idx + 1} · ${item.date} <span class="font-normal text-slate-500">(${item.start} - ${item.end})</span></div>
+              <button type="button" data-digest-edit="${item.id}" class="text-[11px] font-semibold text-indigo-600 hover:underline">編輯該次筆記</button>
+            </div>
+            ${(item.location || item.attendees) ? `<div class="text-[11px] text-slate-400">${[item.location, item.attendees].filter(Boolean).map(escapeHtml).join(' · ')}</div>` : ''}
+            ${item.discussionLines.length
+              ? `<ul class="list-disc list-inside space-y-0.5 text-slate-600 pt-1">${item.discussionLines.map(l => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`
+              : `<div class="text-slate-400 italic">（${item.hasRawNotes ? '此場次筆記皆已歸類至上方決議與待辦' : '尚未填寫筆記'}）</div>`
+            }
+          </div>
+        `).join('');
+
+        area.innerHTML = `
+          <div class="grid grid-cols-3 gap-2 text-center">
+            <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+              <div class="text-[10px] text-slate-400">開會總次數</div>
+              <div class="font-bold text-sm text-slate-800">${data.occurrences.length} 次</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200">
+              <div class="text-[10px] text-amber-700">關鍵決議</div>
+              <div class="font-bold text-sm text-amber-800">${data.decisions.length} 項</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200">
+              <div class="text-[10px] text-indigo-700">未完成待辦</div>
+              <div class="font-bold text-sm text-indigo-800">${data.openTodos.length} 項</div>
+            </div>
+          </div>
+
+          ${data.attendees.length ? `<div class="text-[11px] text-slate-600"><span class="font-bold text-slate-700">歷次參與者：</span>${escapeHtml(data.attendees.join('、'))}</div>` : ''}
+
+          <div class="p-3.5 rounded-xl bg-amber-50/40 border border-amber-200/80 space-y-2">
+            <div class="font-bold text-slate-800 flex items-center gap-1.5">★ 歷次決議與結論彙整</div>
+            <ul class="space-y-1.5">${decisionsHtml}</ul>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-indigo-50/30 border border-indigo-200/80 space-y-2">
+            <div class="font-bold text-slate-800 flex items-center gap-1.5">跨次待辦追蹤</div>
+            <ul class="space-y-1.5">${todosHtml}</ul>
+          </div>
+
+          <div class="space-y-2">
+            <div class="font-bold text-slate-800">各場次討論紀錄時間軸</div>
+            <div class="space-y-2">${timelineHtml}</div>
+          </div>
+        `;
+      }
+
+      function openDigestModal(preferredTitle = '') {
+        renderDigestModal(preferredTitle);
+        document.getElementById('digestModal').classList.remove('hidden');
+        if (window.lucide) window.lucide.createIcons();
+      }
+
+      function closeDigestModal() {
+        document.getElementById('digestModal').classList.add('hidden');
+      }
+
+      // --- Reminder & Notification Engine ---
+      const notifiedEventKeys = new Set();
+
+      function playChime() {
+        if (!state.reminderSettings.sound) return;
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          const ctx = new AudioCtx();
+          const now = ctx.currentTime;
+          [523.25, 659.25].forEach((freq, i) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now + i * 0.14);
+            gain.gain.setValueAtTime(0.08, now + i * 0.14);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.14 + 0.35);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now + i * 0.14);
+            osc.stop(now + i * 0.14 + 0.36);
+          });
+        } catch (e) {
+          // Ignore audio restriction
+        }
+      }
+
+      function triggerReminderAlert(title, subtitle) {
+        playChime();
+        showToast(`⏰ 行程提醒：${title}（${subtitle}）`, 'warning');
+        try {
+          if ('Notification' in window && Notification.permission === 'granted') {
+            new Notification(`PulseCal 提醒：${title}`, { body: subtitle });
+          }
+        } catch (e) {
+          // Ignore notification error
+        }
+      }
+
+      function checkUpcomingReminders() {
+        const now = new Date();
+        const todayStr = formatDateStr(now);
+        const nowMins = now.getHours() * 60 + now.getMinutes();
+
+        state.events.forEach(ev => {
+          if (ev.completed || ev.date !== todayStr) return;
+          const lead = ev.reminder !== undefined ? Number(ev.reminder) : state.reminderSettings.defaultLead;
+          if (lead < 0) return;
+          const startM = timeToMinutes(ev.start);
+          const triggerM = startM - lead;
+          const key = `${ev.id}_${ev.date}_${ev.start}_${lead}`;
+          if (nowMins >= triggerM && nowMins <= startM && !notifiedEventKeys.has(key)) {
+            notifiedEventKeys.add(key);
+            const msg = lead === 0 ? `現在開始 (${ev.start})` : `${lead} 分鐘後開始 (${ev.start})`;
+            triggerReminderAlert(ev.title, msg);
+          }
+        });
+      }
+
+      function updateReminderUI() {
+        const chk = document.getElementById('chkReminderSound');
+        const sel = document.getElementById('selDefaultReminder');
+        const badge = document.getElementById('notifPermBadge');
+        const dot = document.getElementById('reminderActiveDot');
+        if (chk) chk.checked = !!state.reminderSettings.sound;
+        if (sel) sel.value = String(state.reminderSettings.defaultLead ?? 10);
+        try {
+          if ('Notification' in window && Notification.permission === 'granted') {
+            if (badge) {
+              badge.textContent = '系統通知已開';
+              badge.className = 'text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold';
+            }
+            if (dot) dot.classList.remove('hidden');
+          }
+        } catch (e) {}
+      }
+
+      // --- User Switcher & Personal Activity Stats ---
+      let statsRange = 'week'; // 'week' | 'month' | 'all'
+      let statsTargetMember = '__current__';
+
+      function renderUserUI() {
+        const lbl = document.getElementById('currentUserLabel');
+        if (lbl) lbl.textContent = state.currentUser || '訪客';
+        const chk = document.getElementById('chkOnlyMine');
+        if (chk) chk.checked = !!state.onlyMine;
+
+        const listEl = document.getElementById('userMembersList');
+        if (listEl) {
+          listEl.innerHTML = state.members.map(m => {
+            const active = m === state.currentUser;
+            return `
+              <button type="button" data-pick-member="${escapeHtml(m)}"
+                class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-left transition ${active ? 'bg-indigo-50 text-indigo-700 font-bold' : 'hover:bg-slate-50 text-slate-700'}">
+                <span class="truncate">${escapeHtml(m)}</span>
+                ${active ? '<i data-lucide="check" class="w-3.5 h-3.5 text-indigo-600 shrink-0"></i>' : ''}
+              </button>
+            `;
+          }).join('');
+        }
+      }
+
+      function isDateInStatsRange(dateStr, range) {
+        if (range === 'all') return true;
+        const sel = parseDateStr(state.selectedDate);
+        const d = parseDateStr(dateStr);
+        if (range === 'month') {
+          return d.getFullYear() === sel.getFullYear() && d.getMonth() === sel.getMonth();
+        }
+        const ws = getWeekStart(sel);
+        const we = addDays(ws, 6);
+        return d >= ws && d <= we;
+      }
+
+      function renderStatsModal() {
+        const selEl = document.getElementById('statsMemberSelect');
+        const allNames = Array.from(new Set([
+          ...state.members,
+          ...state.events.map(e => e.owner).filter(Boolean),
+          ...state.tasks.map(t => t.owner).filter(Boolean)
+        ]));
+        if (statsTargetMember === '__current__') statsTargetMember = state.currentUser;
+
+        selEl.innerHTML = [
+          `<option value="__ALL__" ${statsTargetMember === '__ALL__' ? 'selected' : ''}>全體團隊成員</option>`,
+          ...allNames.map(m => `<option value="${escapeHtml(m)}" ${statsTargetMember === m ? 'selected' : ''}>${escapeHtml(m)}${m === state.currentUser ? ' (我)' : ''}</option>`)
+        ].join('');
+
+        document.querySelectorAll('.stats-range-btn').forEach(btn => {
+          const active = btn.dataset.statsRange === statsRange;
+          btn.className = active
+            ? 'stats-range-btn px-2.5 py-1 rounded-lg bg-white text-indigo-600 font-semibold shadow-2xs transition'
+            : 'stats-range-btn px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 transition';
+        });
+
+        const matchOwner = (item) => statsTargetMember === '__ALL__' || (item.owner || state.currentUser) === statsTargetMember;
+        const evs = state.events.filter(e => matchOwner(e) && isDateInStatsRange(e.date, statsRange));
+        const tasks = state.tasks.filter(t => matchOwner(t));
+
+        const totalEv = evs.length;
+        const doneEv = evs.filter(e => e.completed).length;
+        const compRate = totalEv ? Math.round((doneEv / totalEv) * 100) : 0;
+        const totalMins = evs.reduce((sum, e) => sum + Math.max(0, timeToMinutes(e.end) - timeToMinutes(e.start)), 0);
+        const noteCount = evs.filter(e => e.notes && e.notes.trim()).length;
+        const doneTasks = tasks.filter(t => t.done).length;
+
+        const catBars = Object.entries(CATEGORIES).map(([key, cat]) => {
+          const mins = evs
+            .filter(e => e.category === key)
+            .reduce((sum, e) => sum + Math.max(0, timeToMinutes(e.end) - timeToMinutes(e.start)), 0);
+          const pct = totalMins ? Math.round((mins / totalMins) * 100) : 0;
+          return `
+            <div class="space-y-1">
+              <div class="flex items-center justify-between text-[11px]">
+                <span class="flex items-center gap-1.5 font-medium text-slate-700">
+                  <span class="w-2 h-2 rounded-full ${cat.dot}"></span>${cat.label}
+                </span>
+                <span class="text-slate-500 font-semibold">${(mins / 60).toFixed(1)} 小時 (${pct}%)</span>
+              </div>
+              <div class="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+                <div class="h-full ${cat.solid} rounded-full transition-all" style="width:${pct}%"></div>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        const memberRows = allNames.map(m => {
+          const mEvs = state.events.filter(e => (e.owner || state.currentUser) === m && isDateInStatsRange(e.date, statsRange));
+          const mMins = mEvs.reduce((sum, e) => sum + Math.max(0, timeToMinutes(e.end) - timeToMinutes(e.start)), 0);
+          const mDone = mEvs.filter(e => e.completed).length;
+          const mRate = mEvs.length ? Math.round((mDone / mEvs.length) * 100) : 0;
+          return `
+            <tr class="border-t border-slate-100">
+              <td class="py-2 font-semibold text-slate-800">${escapeHtml(m)}${m === state.currentUser ? ' <span class="text-[10px] text-indigo-600">(我)</span>' : ''}</td>
+              <td class="py-2 text-center text-slate-600">${mEvs.length}</td>
+              <td class="py-2 text-center text-indigo-600 font-semibold">${(mMins / 60).toFixed(1)} 小時</td>
+              <td class="py-2 text-right text-emerald-600 font-semibold">${mRate}%</td>
+            </tr>
+          `;
+        }).join('');
+
+        document.getElementById('statsBodyArea').innerHTML = `
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <div class="text-[10px] text-slate-400">行程總數 / 完成率</div>
+              <div class="font-bold text-sm text-slate-900 mt-0.5">${totalEv} 項 · ${compRate}%</div>
+            </div>
+            <div class="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200">
+              <div class="text-[10px] text-indigo-700">總投入時數</div>
+              <div class="font-bold text-sm text-indigo-800 mt-0.5">${(totalMins / 60).toFixed(1)} 小時</div>
+            </div>
+            <div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200">
+              <div class="text-[10px] text-emerald-700">待辦達成</div>
+              <div class="font-bold text-sm text-emerald-800 mt-0.5">${doneTasks} / ${tasks.length} 項</div>
+            </div>
+            <div class="p-3 rounded-xl bg-amber-50/70 border border-amber-200">
+              <div class="text-[10px] text-amber-700">已記錄會議筆記</div>
+              <div class="font-bold text-sm text-amber-800 mt-0.5">${noteCount} 場</div>
+            </div>
+          </div>
+
+          <div class="p-4 rounded-xl bg-white border border-slate-200 space-y-2.5">
+            <div class="font-bold text-slate-800">各分類時間分配</div>
+            <div class="space-y-2">${catBars}</div>
+          </div>
+
+          <div class="p-4 rounded-xl bg-white border border-slate-200 space-y-2">
+            <div class="font-bold text-slate-800">團隊成員活動總覽</div>
+            <table class="w-full text-xs">
+              <thead>
+                <tr class="text-slate-400 text-[11px]">
+                  <th class="text-left pb-1.5 font-medium">成員</th>
+                  <th class="text-center pb-1.5 font-medium">行程數</th>
+                  <th class="text-center pb-1.5 font-medium">投入時數</th>
+                  <th class="text-right pb-1.5 font-medium">完成率</th>
+                </tr>
+              </thead>
+              <tbody>${memberRows}</tbody>
+            </table>
+          </div>
+        `;
+      }
+
+      // --- Pomodoro Tick ---
+      function togglePomo() {
+        if (state.pomo.running) {
+          clearInterval(pomoInterval);
+          pomoInterval = null;
+          state.pomo.running = false;
+        } else {
+          state.pomo.running = true;
+          pomoInterval = setInterval(() => {
+            if (state.pomo.remaining > 0) {
+              state.pomo.remaining -= 1;
+              const disp = document.getElementById('pomoDisplay');
+              if (disp) {
+                const m = String(Math.floor(state.pomo.remaining / 60)).padStart(2, '0');
+                const s = String(state.pomo.remaining % 60).padStart(2, '0');
+                disp.textContent = `${m}:${s}`;
+              }
+            } else {
+              clearInterval(pomoInterval);
+              pomoInterval = null;
+              state.pomo.running = false;
+              showToast('專注時間結束，休息一下吧！', 'success');
+              renderMainView();
+            }
+          }, 1000);
+        }
+        renderMainView();
+        if (window.lucide) window.lucide.createIcons();
+      }
+
+      // --- Event Listeners ---
+      function bindEvents() {
+        // Sidebar mobile toggle
+        const sidebar = document.getElementById('sidebar');
+        const backdrop = document.getElementById('sidebarBackdrop');
+        const openSidebar = () => { sidebar.classList.remove('-translate-x-full'); backdrop.classList.remove('hidden'); };
+        const closeSidebar = () => { sidebar.classList.add('-translate-x-full'); backdrop.classList.add('hidden'); };
+
+        document.getElementById('btnToggleSidebar').addEventListener('click', openSidebar);
+        document.getElementById('btnCloseSidebar').addEventListener('click', closeSidebar);
+        backdrop.addEventListener('click', closeSidebar);
+
+        // Header nav
+        document.getElementById('btnToday').addEventListener('click', () => {
+          const t = new Date();
+          state.selectedDate = formatDateStr(t);
+          state.miniCalDate = new Date(t.getFullYear(), t.getMonth(), 1);
+          render();
+        });
+
+        document.getElementById('btnPrev').addEventListener('click', () => {
+          const sel = parseDateStr(state.selectedDate);
+          if (state.view === 'week') state.selectedDate = formatDateStr(addDays(sel, -7));
+          else if (state.view === 'month') state.selectedDate = formatDateStr(new Date(sel.getFullYear(), sel.getMonth() - 1, 1));
+          else state.selectedDate = formatDateStr(addDays(sel, -1));
+          const updated = parseDateStr(state.selectedDate);
+          state.miniCalDate = new Date(updated.getFullYear(), updated.getMonth(), 1);
+          render();
+        });
+
+        document.getElementById('btnNext').addEventListener('click', () => {
+          const sel = parseDateStr(state.selectedDate);
+          if (state.view === 'week') state.selectedDate = formatDateStr(addDays(sel, 7));
+          else if (state.view === 'month') state.selectedDate = formatDateStr(new Date(sel.getFullYear(), sel.getMonth() + 1, 1));
+          else state.selectedDate = formatDateStr(addDays(sel, 1));
+          const updated = parseDateStr(state.selectedDate);
+          state.miniCalDate = new Date(updated.getFullYear(), updated.getMonth(), 1);
+          render();
+        });
+
+        // View tabs
+        document.querySelectorAll('.view-tab').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.view = btn.dataset.view;
+            saveState();
+            render();
+          });
+        });
+
+        // Search
+        const searchDesktop = document.getElementById('searchInput');
+        const searchMobile = document.getElementById('searchInputMobile');
+        const clearBtn = document.getElementById('btnClearSearch');
+        const handleSearch = (val) => {
+          state.searchQuery = val;
+          searchDesktop.value = val;
+          searchMobile.value = val;
+          if (val) clearBtn.classList.remove('hidden');
+          else clearBtn.classList.add('hidden');
+          render();
+        };
+        searchDesktop.addEventListener('input', e => handleSearch(e.target.value));
+        searchMobile.addEventListener('input', e => handleSearch(e.target.value));
+        clearBtn.addEventListener('click', () => handleSearch(''));
+
+        // Tools dropdown
+        const toolsDropdown = document.getElementById('toolsDropdown');
+        document.getElementById('btnToolsMenu').addEventListener('click', (e) => {
+          e.stopPropagation();
+          toolsDropdown.classList.toggle('hidden');
+        });
+        const reminderDropdown = document.getElementById('reminderDropdown');
+        document.getElementById('btnReminderMenu').addEventListener('click', (e) => {
+          e.stopPropagation();
+          toolsDropdown.classList.add('hidden');
+          updateReminderUI();
+          reminderDropdown.classList.toggle('hidden');
+        });
+        reminderDropdown.addEventListener('click', (e) => e.stopPropagation());
+        const userDropdown = document.getElementById('userDropdown');
+        document.getElementById('btnUserMenu').addEventListener('click', (e) => {
+          e.stopPropagation();
+          toolsDropdown.classList.add('hidden');
+          reminderDropdown.classList.add('hidden');
+          renderUserUI();
+          userDropdown.classList.toggle('hidden');
+          if (window.lucide) window.lucide.createIcons();
+        });
+        userDropdown.addEventListener('click', (e) => e.stopPropagation());
+        document.getElementById('userMembersList').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-pick-member]');
+          if (!btn) return;
+          state.currentUser = btn.dataset.pickMember;
+          saveState();
+          renderUserUI();
+          render();
+          userDropdown.classList.add('hidden');
+          showToast(`已切換使用者為「${state.currentUser}」`, 'success');
+        });
+        document.getElementById('addMemberForm').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const inp = document.getElementById('newMemberInput');
+          const name = inp.value.trim();
+          if (!name) return;
+          if (!state.members.includes(name)) state.members.push(name);
+          state.currentUser = name;
+          inp.value = '';
+          saveState();
+          renderUserUI();
+          render();
+          showToast(`已加入並切換為「${name}」`, 'success');
+        });
+        document.getElementById('chkOnlyMine').addEventListener('change', (e) => {
+          state.onlyMine = e.target.checked;
+          saveState();
+          render();
+        });
+
+        const statsModal = document.getElementById('statsModal');
+        document.getElementById('btnActivityStats').addEventListener('click', () => {
+          statsTargetMember = state.currentUser;
+          renderStatsModal();
+          statsModal.classList.remove('hidden');
+          if (window.lucide) window.lucide.createIcons();
+        });
+        document.getElementById('btnCloseStatsModal').addEventListener('click', () => statsModal.classList.add('hidden'));
+        statsModal.addEventListener('click', (e) => {
+          if (e.target.id === 'statsModal') statsModal.classList.add('hidden');
+        });
+        document.getElementById('statsMemberSelect').addEventListener('change', (e) => {
+          statsTargetMember = e.target.value;
+          renderStatsModal();
+        });
+        document.querySelectorAll('.stats-range-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            statsRange = btn.dataset.statsRange;
+            renderStatsModal();
+          });
+        });
+
+        document.addEventListener('click', () => {
+          toolsDropdown.classList.add('hidden');
+          reminderDropdown.classList.add('hidden');
+          userDropdown.classList.add('hidden');
+        });
+        document.getElementById('chkReminderSound').addEventListener('change', (e) => {
+          state.reminderSettings.sound = e.target.checked;
+          saveState();
+        });
+        document.getElementById('selDefaultReminder').addEventListener('change', (e) => {
+          state.reminderSettings.defaultLead = Number(e.target.value);
+          saveState();
+        });
+        document.getElementById('btnRequestNotif').addEventListener('click', async () => {
+          try {
+            if (!('Notification' in window)) {
+              showToast('此瀏覽器不支援系統通知，將使用頁面內提醒', 'info');
+              return;
+            }
+            const perm = await Notification.requestPermission();
+            updateReminderUI();
+            if (perm === 'granted') showToast('已開啟系統桌面通知！', 'success');
+            else showToast('未授權系統通知，將繼續使用頁面內提醒與音效', 'info');
+          } catch (err) {
+            showToast('將使用頁面內提醒與音效', 'info');
+          }
+        });
+        document.getElementById('btnTestReminder').addEventListener('click', () => {
+          triggerReminderAlert('團隊設計同步會議', '測試提醒：10 分鐘後開始');
+        });
+
+        document.getElementById('btnOpenImportICS').addEventListener('click', openImportModal);
+        document.getElementById('btnSidebarImportICS').addEventListener('click', openImportModal);
+        document.getElementById('btnCloseImportModal').addEventListener('click', closeImportModal);
+        document.getElementById('importModal').addEventListener('click', (e) => {
+          if (e.target.id === 'importModal') closeImportModal();
+        });
+
+        document.getElementById('savedIcsUrlsList').addEventListener('click', async (e) => {
+          const btn = e.target.closest('[data-fetch-ics]');
+          if (!btn) return;
+          const url = btn.dataset.fetchIcs;
+          const box = document.getElementById('importStatusBox');
+          box.className = 'px-3 py-2 rounded-xl text-xs bg-slate-100 text-slate-700';
+          box.textContent = '正在嘗試連線讀取行事曆...';
+          box.classList.remove('hidden');
+          try {
+            const resp = await fetch(url);
+            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+            const text = await resp.text();
+            const cat = document.getElementById('importCategorySelect').value || 'work';
+            const res = importICSContent(text, cat);
+            saveState();
+            render();
+            box.className = 'px-3 py-2 rounded-xl text-xs bg-emerald-50 border border-emerald-200 text-emerald-700';
+            box.textContent = `匯入完成！新增 ${res.added} 筆、更新 ${res.updated} 筆行程。`;
+            showToast(`已匯入 ${res.added + res.updated} 筆行程`, 'success');
+          } catch (err) {
+            box.className = 'px-3 py-2 rounded-xl text-xs bg-amber-50 border border-amber-200 text-amber-800';
+            box.textContent = '無法從網頁直接連線讀取該 Outlook 網址。請點旁邊的「下載 .ics」，再到下方選擇下載好的檔案即可匯入！';
+          }
+        });
+
+        document.getElementById('importICSFileInput').addEventListener('change', async (e) => {
+          const files = Array.from(e.target.files || []);
+          if (files.length === 0) return;
+          const cat = document.getElementById('importCategorySelect').value || 'work';
+          let totalAdded = 0, totalUpdated = 0;
+          for (const file of files) {
+            const text = await file.text();
+            const res = importICSContent(text, cat);
+            totalAdded += res.added;
+            totalUpdated += res.updated;
+          }
+          saveState();
+          render();
+          const box = document.getElementById('importStatusBox');
+          box.className = 'px-3 py-2 rounded-xl text-xs bg-emerald-50 border border-emerald-200 text-emerald-700';
+          box.textContent = `成功處理 ${files.length} 個檔案：新增 ${totalAdded} 筆、更新 ${totalUpdated} 筆行程！`;
+          box.classList.remove('hidden');
+          showToast(`已匯入 ${totalAdded + totalUpdated} 筆行程`, 'success');
+          e.target.value = '';
+        });
+
+        document.getElementById('btnExportICS').addEventListener('click', exportICS);
+        document.getElementById('btnExportJSON').addEventListener('click', () => {
+          const blob = new Blob([JSON.stringify({ events: state.events, tasks: state.tasks, top3: state.top3 }, null, 2)], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `pulsecal_backup_${formatDateStr(new Date())}.json`;
+          a.click();
+          URL.revokeObjectURL(url);
+          showToast('已下載 JSON 備份檔', 'success');
+        });
+
+        document.getElementById('importJSONInput').addEventListener('change', (e) => {
+          const file = e.target.files[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            try {
+              const data = JSON.parse(ev.target.result);
+              if (Array.isArray(data.events)) state.events = data.events;
+              if (Array.isArray(data.tasks)) state.tasks = data.tasks;
+              if (Array.isArray(data.top3)) state.top3 = data.top3;
+              saveState();
+              render();
+              showToast('成功匯入備份資料！', 'success');
+            } catch (err) {
+              showToast('JSON 格式錯誤，無法匯入', 'warning');
+            }
+          };
+          reader.readAsText(file);
+          e.target.value = '';
+        });
+
+        document.getElementById('btnResetDemo').addEventListener('click', () => {
+          const def = createDefaultData();
+          state.events = def.events;
+          state.tasks = def.tasks;
+          state.top3 = def.top3;
+          saveState();
+          render();
+          showToast('已還原為預設範例資料', 'info');
+        });
+
+        // AI Smart Schedule Modal bindings
+        document.getElementById('btnAISchedule').addEventListener('click', openAIScheduleModal);
+        document.getElementById('btnTaskAISchedule').addEventListener('click', openAIScheduleModal);
+        document.getElementById('btnCloseAIModal').addEventListener('click', closeAIScheduleModal);
+        document.getElementById('btnCancelAIModal').addEventListener('click', closeAIScheduleModal);
+        document.getElementById('aiScheduleModal').addEventListener('click', (e) => {
+          if (e.target.id === 'aiScheduleModal') closeAIScheduleModal();
+        });
+        document.querySelectorAll('.ai-strategy-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            aiStrategy = btn.dataset.aiStrategy;
+            aiCurrentSuggestions = buildAIScheduleSuggestions();
+            renderAIScheduleModal();
+          });
+        });
+        document.getElementById('aiSuggestionsList').addEventListener('change', (e) => {
+          const cb = e.target.closest('[data-ai-idx]');
+          if (!cb) return;
+          const idx = Number(cb.dataset.aiIdx);
+          if (aiCurrentSuggestions[idx]) {
+            aiCurrentSuggestions[idx].selected = cb.checked;
+            const selCount = aiCurrentSuggestions.filter(s => s.selected).length;
+            document.getElementById('aiSelectedCount').textContent = `已選取 ${selCount} 項建議`;
+          }
+        });
+        document.getElementById('btnApplyAISchedule').addEventListener('click', () => {
+          const chosen = aiCurrentSuggestions.filter(s => s.selected);
+          if (chosen.length === 0) {
+            showToast('請至少勾選一項排程建議', 'warning');
+            return;
+          }
+          chosen.forEach(s => {
+            state.events.push({
+              id: generateId(),
+              title: s.title,
+              date: s.date,
+              start: s.start,
+              end: s.end,
+              category: s.category,
+              owner: state.currentUser,
+              location: '',
+              attendees: '',
+              notes: `AI 建議排程：${s.reason}`,
+              completed: false
+            });
+            const t = state.tasks.find(x => x.id === s.taskId);
+            if (t) t.done = true;
+          });
+          saveState();
+          closeAIScheduleModal();
+          render();
+          showToast(`已依 AI 建議排入 ${chosen.length} 項行程！`, 'success');
+        });
+
+        // Meeting Digest Modal bindings
+        document.getElementById('btnMeetingDigest').addEventListener('click', () => openDigestModal());
+        document.getElementById('btnCloseDigestModal').addEventListener('click', closeDigestModal);
+        document.getElementById('digestModal').addEventListener('click', (e) => {
+          if (e.target.id === 'digestModal') closeDigestModal();
+        });
+        document.getElementById('digestSeriesSelect').addEventListener('change', (e) => {
+          currentDigestTitle = e.target.value;
+          renderDigestModal(currentDigestTitle);
+        });
+        document.getElementById('digestContentArea').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-digest-edit]');
+          if (!btn) return;
+          closeDigestModal();
+          openEventModal({ id: btn.dataset.digestEdit, focusNotes: true });
+        });
+        document.getElementById('btnOpenSeriesFromEvent').addEventListener('click', () => {
+          const title = document.getElementById('evTitle').value.trim();
+          closeEventModal();
+          openDigestModal(title);
+        });
+        document.getElementById('btnDigestExtractAllTodos').addEventListener('click', () => {
+          const data = analyzeMeetingSeries(currentDigestTitle);
+          let added = 0;
+          data.openTodos.forEach(t => {
+            const exists = state.tasks.some(x => x.title === t.text && !x.done);
+            if (!exists) {
+              state.tasks.unshift({
+                id: generateId(),
+                title: t.text,
+                duration: 30,
+                category: t.category || 'work',
+                done: false
+              });
+              added += 1;
+            }
+          });
+          if (added > 0) {
+            saveState();
+            renderTaskList();
+            if (window.lucide) window.lucide.createIcons();
+            showToast(`已將 ${added} 項未完成待辦轉入任務箱！`, 'success');
+          } else {
+            showToast('沒有新的未完成待辦需要轉入', 'info');
+          }
+        });
+        document.getElementById('btnCopyDigestMD').addEventListener('click', async () => {
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              await navigator.clipboard.writeText(currentDigestMarkdown);
+            } else {
+              throw new Error('fallback');
+            }
+          } catch (err) {
+            const ta = document.createElement('textarea');
+            ta.value = currentDigestMarkdown;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+          }
+          showToast('已複製 Markdown 會議總結！', 'success');
+        });
+        document.getElementById('btnDownloadDigestMD').addEventListener('click', () => {
+          const blob = new Blob([currentDigestMarkdown], { type: 'text/markdown;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${(currentDigestTitle || 'meeting_notes').replace(/[^\w\u4e00-\u9fa5-]+/g, '_')}.md`;
+          a.click();
+          URL.revokeObjectURL(url);
+          showToast('已下載 .md 會議紀錄檔案', 'success');
+        });
+
+        // Firebase Team Sync Modal bindings
+        const fbModal = document.getElementById('firebaseModal');
+        document.getElementById('btnCloudSync').addEventListener('click', () => {
+          const saved = getSavedFbSettings();
+          document.getElementById('fbRoomId').value = saved?.roomId || 'my-team-calendar';
+          document.getElementById('fbConfigInput').value = saved?.config ? JSON.stringify(saved.config, null, 2) : '';
+          updateCloudSyncUI(fbConnected, saved?.roomId || '');
+          fbModal.classList.remove('hidden');
+        });
+        document.getElementById('btnCloseFbModal').addEventListener('click', () => fbModal.classList.add('hidden'));
+        fbModal.addEventListener('click', (e) => {
+          if (e.target.id === 'firebaseModal') fbModal.classList.add('hidden');
+        });
+        document.getElementById('btnFbConnect').addEventListener('click', async () => {
+          const roomId = document.getElementById('fbRoomId').value.trim();
+          const cfg = parseFirebaseConfigInput(document.getElementById('fbConfigInput').value);
+          if (!roomId) { showToast('請輸入團隊空間代碼', 'warning'); return; }
+          if (!cfg || !cfg.apiKey || !cfg.projectId) {
+            showToast('無法解析 Firebase Config，請確認內容包含 apiKey 與 projectId', 'warning');
+            return;
+          }
+          await connectToFirebase(cfg, roomId, false);
+          if (fbConnected) fbModal.classList.add('hidden');
+        });
+        document.getElementById('btnFbDisconnect').addEventListener('click', () => {
+          disconnectFirebase(false);
+        });
+        document.getElementById('btnCopyTeamConfig').addEventListener('click', async () => {
+          const roomId = document.getElementById('fbRoomId').value.trim();
+          const raw = document.getElementById('fbConfigInput').value.trim();
+          const shareText = `PulseCal 團隊同步設定\n空間代碼：${roomId}\nFirebase Config：\n${raw}`;
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              await navigator.clipboard.writeText(shareText);
+            } else {
+              throw new Error('fallback');
+            }
+          } catch (e) {
+            const ta = document.createElement('textarea');
+            ta.value = shareText;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+          }
+          showToast('已複製團隊代碼與 Config，可直接傳給同事！', 'success');
+        });
+
+        // New event button
+        document.getElementById('btnNewEvent').addEventListener('click', () => openEventModal());
+
+        // Mini Cal nav
+        document.getElementById('miniCalPrev').addEventListener('click', () => {
+          state.miniCalDate = new Date(state.miniCalDate.getFullYear(), state.miniCalDate.getMonth() - 1, 1);
+          renderMiniCal();
+        });
+        document.getElementById('miniCalNext').addEventListener('click', () => {
+          state.miniCalDate = new Date(state.miniCalDate.getFullYear(), state.miniCalDate.getMonth() + 1, 1);
+          renderMiniCal();
+        });
+
+        // Mini Cal day click
+        document.getElementById('miniCalGrid').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-minidate]');
+          if (!btn) return;
+          state.selectedDate = btn.dataset.minidate;
+          render();
+        });
+
+        // 1-Click Templates
+        document.getElementById('templateButtons').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-tpl]');
+          if (!btn) return;
+          const tpl = TEMPLATES[btn.dataset.tpl];
+          if (!tpl) return;
+          const slot = findNextFreeSlot(state.selectedDate, tpl.duration);
+          if (!slot) {
+            showToast('該日已無足夠空檔，請手動調整時間', 'warning');
+            openEventModal({ title: tpl.title, category: tpl.category });
+            return;
+          }
+          state.events.push({
+            id: generateId(),
+            title: tpl.title,
+            date: state.selectedDate,
+            start: slot.start,
+            end: slot.end,
+            category: tpl.category,
+            owner: state.currentUser,
+            location: '',
+            notes: tpl.notes,
+            completed: false
+          });
+          saveState();
+          render();
+          showToast(`已排入「${tpl.title}」(${slot.start}-${slot.end})`, 'success');
+        });
+
+        // Quick Add Task
+        document.getElementById('quickTaskForm').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const input = document.getElementById('quickTaskInput');
+          const title = input.value.trim();
+          if (!title) return;
+          state.tasks.unshift({
+            id: generateId(),
+            title,
+            duration: Number(document.getElementById('quickTaskDuration').value) || 60,
+            category: document.getElementById('quickTaskCategory').value || 'work',
+            owner: state.currentUser,
+            done: false
+          });
+          input.value = '';
+          saveState();
+          render();
+          showToast('已加入待辦任務箱', 'success');
+        });
+
+        // Task list delegation (toggle, delete, auto-schedule, drag)
+        const taskListEl = document.getElementById('taskList');
+        taskListEl.addEventListener('click', (e) => {
+          const toggleBtn = e.target.closest('[data-toggle-task]');
+          if (toggleBtn) {
+            const t = state.tasks.find(x => x.id === toggleBtn.dataset.toggleTask);
+            if (t) { t.done = !t.done; saveState(); render(); }
+            return;
+          }
+          const delBtn = e.target.closest('[data-delete-task]');
+          if (delBtn) {
+            state.tasks = state.tasks.filter(x => x.id !== delBtn.dataset.deleteTask);
+            saveState();
+            render();
+            return;
+          }
+          const schedBtn = e.target.closest('[data-schedule-task]');
+          if (schedBtn) {
+            const t = state.tasks.find(x => x.id === schedBtn.dataset.scheduleTask);
+            if (!t) return;
+            const slot = findNextFreeSlot(state.selectedDate, t.duration);
+            if (!slot) {
+              showToast('今日已無足夠連續空檔，請切換日期再試', 'warning');
+              return;
+            }
+            state.events.push({
+              id: generateId(),
+              title: t.title,
+              date: state.selectedDate,
+              start: slot.start,
+              end: slot.end,
+              category: t.category,
+              owner: t.owner || state.currentUser,
+              location: '',
+              notes: '由待辦任務箱自動排程',
+              completed: false
+            });
+            t.done = true;
+            saveState();
+            render();
+            showToast(`已自動排入 ${state.selectedDate} ${slot.start}-${slot.end}`, 'success');
+          }
+        });
+
+        taskListEl.addEventListener('dragstart', (e) => {
+          const card = e.target.closest('[data-task-id]');
+          if (!card) return;
+          draggedTaskId = card.dataset.taskId;
+          e.dataTransfer.setData('text/plain', draggedTaskId);
+        });
+
+        // Category filters
+        document.getElementById('categoryFilters').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-cat-toggle]');
+          if (!btn) return;
+          const cat = btn.dataset.catToggle;
+          state.visibleCategories[cat] = !state.visibleCategories[cat];
+          saveState();
+          render();
+        });
+
+        // Main Content Delegation
+        const mainEl = document.getElementById('mainContent');
+        mainEl.addEventListener('click', (e) => {
+          // Toggle event complete
+          const toggleEv = e.target.closest('[data-toggle-ev]');
+          if (toggleEv) {
+            e.stopPropagation();
+            const ev = state.events.find(x => x.id === toggleEv.dataset.toggleEv);
+            if (ev) { ev.completed = !ev.completed; saveState(); render(); }
+            return;
+          }
+          // Jot notes directly on event
+          const jotEv = e.target.closest('[data-jot-event]');
+          if (jotEv) {
+            e.stopPropagation();
+            openEventModal({ id: jotEv.dataset.jotEvent, focusNotes: true });
+            return;
+          }
+          // Edit event
+          const editEv = e.target.closest('[data-edit-event]');
+          if (editEv) {
+            e.stopPropagation();
+            openEventModal({ id: editEv.dataset.editEvent });
+            return;
+          }
+          // Select day in week header
+          const selDay = e.target.closest('[data-select-day]');
+          if (selDay) {
+            state.selectedDate = selDay.dataset.selectDay;
+            render();
+            return;
+          }
+          // Quick add on month day
+          const quickDay = e.target.closest('[data-quick-add-day]');
+          if (quickDay) {
+            e.stopPropagation();
+            openEventModal({ date: quickDay.dataset.quickAddDay });
+            return;
+          }
+          // Month cell click -> select date (double-like convenience: select date)
+          const monthCell = e.target.closest('[data-month-day]');
+          if (monthCell) {
+            state.selectedDate = monthCell.dataset.monthDay;
+            render();
+            return;
+          }
+          // Week slot click -> create at that hour
+          const slot = e.target.closest('.week-slot');
+          if (slot) {
+            const h = Number(slot.dataset.slotHour);
+            openEventModal({
+              date: slot.dataset.slotDate,
+              start: `${String(h).padStart(2, '0')}:00`,
+              end: `${String(Math.min(23, h + 1)).padStart(2, '0')}:00`
+            });
+            return;
+          }
+          // Day Focus: Top 3 toggle
+          const top3Toggle = e.target.closest('[data-toggle-top3]');
+          if (top3Toggle) {
+            const item = state.top3.find(x => x.id === top3Toggle.dataset.toggleTop3);
+            if (item) { item.done = !item.done; saveState(); render(); }
+            return;
+          }
+          // Day Focus: Set focus event
+          const focusEv = e.target.closest('[data-focus-ev]');
+          if (focusEv) {
+            state.pomo.linkedTitle = focusEv.dataset.focusEv;
+            renderMainView();
+            if (window.lucide) window.lucide.createIcons();
+            showToast(`已綁定專注目標：${state.pomo.linkedTitle}`, 'info');
+            return;
+          }
+          // Pomodoro mode
+          const pomoMode = e.target.closest('[data-pomo-mode]');
+          if (pomoMode) {
+            const m = Number(pomoMode.dataset.pomoMode);
+            if (pomoInterval) { clearInterval(pomoInterval); pomoInterval = null; }
+            state.pomo.running = false;
+            state.pomo.mode = m;
+            state.pomo.remaining = m * 60;
+            renderMainView();
+            if (window.lucide) window.lucide.createIcons();
+            return;
+          }
+          if (e.target.closest('#btnPomoToggle')) {
+            togglePomo();
+            return;
+          }
+          if (e.target.closest('#btnPomoReset')) {
+            if (pomoInterval) { clearInterval(pomoInterval); pomoInterval = null; }
+            state.pomo.running = false;
+            state.pomo.remaining = state.pomo.mode * 60;
+            renderMainView();
+            if (window.lucide) window.lucide.createIcons();
+            return;
+          }
+        });
+
+        // Day Focus Top 3 text edit
+        mainEl.addEventListener('input', (e) => {
+          const inp = e.target.closest('[data-edit-top3]');
+          if (!inp) return;
+          const item = state.top3.find(x => x.id === inp.dataset.editTop3);
+          if (item) {
+            item.text = inp.value;
+            saveState();
+          }
+        });
+
+        // Week Drag & Drop from Task Inbox
+        mainEl.addEventListener('dragover', (e) => {
+          const slot = e.target.closest('.week-slot');
+          if (!slot) return;
+          e.preventDefault();
+          slot.classList.add('drag-over-slot');
+        });
+        mainEl.addEventListener('dragleave', (e) => {
+          const slot = e.target.closest('.week-slot');
+          if (slot) slot.classList.remove('drag-over-slot');
+        });
+        mainEl.addEventListener('drop', (e) => {
+          const slot = e.target.closest('.week-slot');
+          if (!slot) return;
+          e.preventDefault();
+          slot.classList.remove('drag-over-slot');
+          const taskId = e.dataTransfer.getData('text/plain') || draggedTaskId;
+          const t = state.tasks.find(x => x.id === taskId);
+          if (!t) return;
+
+          const startM = Number(slot.dataset.slotHour) * 60;
+          const endM = Math.min(23 * 60 + 59, startM + t.duration);
+          state.events.push({
+            id: generateId(),
+            title: t.title,
+            date: slot.dataset.slotDate,
+            start: minutesToTime(startM),
+            end: minutesToTime(endM),
+            category: t.category,
+            owner: t.owner || state.currentUser,
+            location: '',
+            notes: '拖曳自待辦任務箱',
+            completed: false
+          });
+          t.done = true;
+          draggedTaskId = null;
+          saveState();
+          render();
+          showToast(`已排入「${t.title}」(${minutesToTime(startM)}-${minutesToTime(endM)})`, 'success');
+        });
+
+        // Modal bindings
+        document.getElementById('btnCloseModal').addEventListener('click', closeEventModal);
+        document.getElementById('btnCancelModal').addEventListener('click', closeEventModal);
+        document.getElementById('eventModal').addEventListener('click', (e) => {
+          if (e.target.id === 'eventModal') closeEventModal();
+        });
+
+        ['evDate', 'evStart', 'evEnd'].forEach(id => {
+          document.getElementById(id).addEventListener('change', checkModalConflict);
+        });
+
+        document.querySelectorAll('.dur-chip').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const dur = Number(btn.dataset.dur);
+            const s = timeToMinutes(document.getElementById('evStart').value);
+            document.getElementById('evEnd').value = minutesToTime(s + dur);
+            checkModalConflict();
+          });
+        });
+
+        document.getElementById('eventForm').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const id = document.getElementById('evId').value;
+          const title = document.getElementById('evTitle').value.trim();
+          const date = document.getElementById('evDate').value;
+          const start = document.getElementById('evStart').value;
+          const end = document.getElementById('evEnd').value;
+          const category = document.getElementById('evCategory').value;
+          const owner = document.getElementById('evOwner').value || state.currentUser;
+          const reminder = Number(document.getElementById('evReminder').value);
+          const location = document.getElementById('evLocation').value.trim();
+          const attendees = document.getElementById('evAttendees').value.trim();
+          const notes = document.getElementById('evNotes').value.trim();
+
+          if (!title || !date) return;
+          if (timeToMinutes(end) <= timeToMinutes(start)) {
+            showToast('結束時間必須晚於開始時間', 'warning');
+            return;
+          }
+
+          if (id) {
+            const ev = state.events.find(x => x.id === id);
+            if (ev) {
+              Object.assign(ev, { title, date, start, end, category, owner, reminder, location, attendees, notes });
+            }
+            showToast('已更新行程與筆記', 'success');
+          } else {
+            state.events.push({
+              id: generateId(),
+              title,
+              date,
+              start,
+              end,
+              category,
+              owner,
+              reminder,
+              location,
+              attendees,
+              notes,
+              completed: false
+            });
+            showToast('已新增行程', 'success');
+          }
+          state.selectedDate = date;
+          saveState();
+          closeEventModal();
+          render();
+        });
+
+        document.getElementById('btnDeleteEvent').addEventListener('click', () => {
+          const id = document.getElementById('evId').value;
+          if (!id) return;
+          state.events = state.events.filter(x => x.id !== id);
+          saveState();
+          closeEventModal();
+          render();
+          showToast('已刪除行程', 'info');
+        });
+
+        // Meeting Jot Helpers
+        function insertAtCursor(textarea, snippet) {
+          const start = textarea.selectionStart ?? textarea.value.length;
+          const end = textarea.selectionEnd ?? textarea.value.length;
+          const before = textarea.value.slice(0, start);
+          const after = textarea.value.slice(end);
+          const prefix = (before && !before.endsWith('\n') && snippet.startsWith('\n')) ? '' : '';
+          let textToInsert = snippet;
+          if (textToInsert.startsWith('\n') && (!before || before.endsWith('\n'))) {
+            textToInsert = textToInsert.slice(1);
+          }
+          textarea.value = before + textToInsert + after;
+          const pos = before.length + textToInsert.length;
+          textarea.focus();
+          textarea.setSelectionRange(pos, pos);
+        }
+
+        document.getElementById('btnJotTimestamp').addEventListener('click', () => {
+          const now = new Date();
+          const hh = String(now.getHours()).padStart(2, '0');
+          const mm = String(now.getMinutes()).padStart(2, '0');
+          insertAtCursor(document.getElementById('evNotes'), `\n[${hh}:${mm}] `);
+        });
+        document.getElementById('btnJotTodo').addEventListener('click', () => {
+          insertAtCursor(document.getElementById('evNotes'), '\n- [ ] ');
+        });
+        document.getElementById('btnJotDecision').addEventListener('click', () => {
+          insertAtCursor(document.getElementById('evNotes'), '\n★ 決議：');
+        });
+        document.getElementById('btnExtractTodos').addEventListener('click', () => {
+          const notesEl = document.getElementById('evNotes');
+          const cat = document.getElementById('evCategory').value || 'work';
+          const lines = notesEl.value.split(/\r?\n/);
+          let added = 0;
+          const updatedLines = lines.map(line => {
+            const m = line.match(/^\s*-\s*\[\s*\]\s*(.+)$/);
+            if (m && m[1].trim()) {
+              const title = m[1].trim();
+              const exists = state.tasks.some(t => t.title === title && !t.done);
+              if (!exists) {
+                state.tasks.unshift({
+                  id: generateId(),
+                  title,
+                  duration: 30,
+                  category: cat,
+                  done: false
+                });
+                added += 1;
+              }
+              return line.replace(/\[\s*\]/, '[✓]');
+            }
+            return line;
+          });
+          if (added > 0) {
+            notesEl.value = updatedLines.join('\n');
+            saveState();
+            renderTaskList();
+            if (window.lucide) window.lucide.createIcons();
+            showToast(`已提取 ${added} 項待辦到左側任務箱！`, 'success');
+          } else {
+            showToast('找不到新的「- [ ] 待辦事項」可提取', 'info');
+          }
+        });
+
+        // Keyboard shortcuts
+        document.addEventListener('keydown', (e) => {
+          const tag = document.activeElement.tagName;
+          if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+            if (e.key === 'Escape') {
+              document.activeElement.blur();
+              closeEventModal();
+            }
+            return;
+          }
+          if (e.key === 'n' || e.key === 'N') {
+            e.preventDefault();
+            openEventModal();
+          } else if (e.key === 't' || e.key === 'T') {
+            e.preventDefault();
+            document.getElementById('btnToday').click();
+          } else if (e.key === '/') {
+            e.preventDefault();
+            document.getElementById('searchInput').focus();
+          } else if (e.key === '1') {
+            state.view = 'week'; saveState(); render();
+          } else if (e.key === '2') {
+            state.view = 'month'; saveState(); render();
+          } else if (e.key === '3') {
+            state.view = 'day'; saveState(); render();
+          } else if (e.key === '4') {
+            state.view = 'agenda'; saveState(); render();
+          } else if (e.key === 'Escape') {
+            closeEventModal();
+          }
+        });
+      }
+
+      // --- Init ---
+      loadState();
+      bindEvents();
+      updateReminderUI();
+      renderUserUI();
+      render();
+      checkUpcomingReminders();
+      setInterval(checkUpcomingReminders, 20000);
+      const savedFb = getSavedFbSettings();
+      if (savedFb && savedFb.config && savedFb.roomId) {
+        connectToFirebase(savedFb.config, savedFb.roomId, true);
+      }
+    })();
+  </script>
+</body>
+</html>
