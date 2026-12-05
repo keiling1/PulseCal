@@ -183,6 +183,13 @@
             </div>
           </div>
 
+          <!-- History & Trash Button -->
+          <button id="btnHistoryModal" type="button" title="操作紀錄與垃圾桶還原"
+            class="p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition relative">
+            <i data-lucide="history" class="w-4 h-4"></i>
+            <span id="trashBadgeDot" class="hidden absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+          </button>
+
           <!-- Quick Export / Import Menu -->
           <div class="relative">
             <button id="btnToolsMenu" type="button" title="匯出與資料管理"
@@ -208,6 +215,10 @@
                 <input id="importJSONInput" type="file" accept=".json" class="hidden" />
               </label>
               <div class="my-1 border-t border-slate-100"></div>
+              <button id="btnOpenHistoryFromMenu" type="button" class="w-full px-3.5 py-2 text-left hover:bg-slate-50 flex items-center gap-2 text-slate-700 font-medium">
+                <i data-lucide="history" class="w-4 h-4 text-indigo-600"></i>
+                操作紀錄與垃圾桶
+              </button>
               <button id="btnOpenCleanup" type="button" class="w-full px-3.5 py-2 text-left hover:bg-rose-50 flex items-center gap-2 text-rose-600 font-medium">
                 <i data-lucide="trash-2" class="w-4 h-4"></i>
                 批量清理過去 / 匯入行程
@@ -844,6 +855,31 @@
     </div>
   </div>
 
+  <!-- History & Trash Modal -->
+  <div id="historyModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-[1px]">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-100 bg-slate-50/70">
+        <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+          <i data-lucide="history" class="w-4 h-4 text-indigo-600"></i>
+          操作紀錄與最近刪除（垃圾桶）
+        </h3>
+        <button id="btnCloseHistoryModal" type="button" class="p-1 rounded-lg hover:bg-white text-slate-400 hover:text-slate-600">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="px-5 pt-3 pb-2 border-b border-slate-100 flex items-center justify-between gap-2">
+        <div class="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-medium">
+          <button type="button" data-history-tab="trash" class="history-tab-btn px-3 py-1 rounded-lg transition">最近刪除 (垃圾桶)</button>
+          <button type="button" data-history-tab="log" class="history-tab-btn px-3 py-1 rounded-lg transition">操作修改紀錄</button>
+        </div>
+        <button id="btnEmptyTrash" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-rose-600 hover:bg-rose-50 transition">
+          清空垃圾桶
+        </button>
+      </div>
+      <div id="historyModalBody" class="p-5 space-y-2.5 overflow-y-auto text-xs flex-1"></div>
+    </div>
+  </div>
+
   <!-- Toast Container -->
   <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
@@ -991,6 +1027,8 @@
         top3Defaults: DEFAULT_TOP3_TEXTS.slice(),
         top3Date: '',
         top3: [],
+        activityLog: [],
+        trash: [],
         icsUrls: [
           {
             id: 'hku_1',
@@ -1036,6 +1074,8 @@
             if (Array.isArray(parsed.top3Defaults) && parsed.top3Defaults.length) state.top3Defaults = parsed.top3Defaults;
             if (typeof parsed.top3Date === 'string') state.top3Date = parsed.top3Date;
             if (Array.isArray(parsed.top3)) state.top3 = parsed.top3;
+            if (Array.isArray(parsed.activityLog)) state.activityLog = parsed.activityLog;
+            if (Array.isArray(parsed.trash)) state.trash = parsed.trash;
             if (parsed.view) state.view = parsed.view;
             if (parsed.visibleCategories) state.visibleCategories = { ...state.visibleCategories, ...parsed.visibleCategories };
             if (parsed.reminderSettings) state.reminderSettings = { ...state.reminderSettings, ...parsed.reminderSettings };
@@ -1082,7 +1122,9 @@
             tasks: state.tasks,
             top3Defaults: state.top3Defaults,
             top3Date: state.top3Date,
-            top3: state.top3
+            top3: state.top3,
+            activityLog: state.activityLog,
+            trash: state.trash
           }));
         } catch (e) {
           // Ignore storage error
@@ -1219,6 +1261,8 @@
             top3Date: state.top3Date,
             top3: state.top3,
             members: state.members,
+            activityLog: state.activityLog,
+            trash: state.trash,
             updatedAt: Date.now()
           }, { merge: true });
         } catch (err) {
@@ -1265,6 +1309,8 @@
               top3Date: state.top3Date,
               top3: state.top3,
               members: state.members,
+              activityLog: state.activityLog,
+              trash: state.trash,
               updatedAt: Date.now()
             });
           } else {
@@ -1276,6 +1322,8 @@
             if (typeof remote.top3Date === 'string') state.top3Date = remote.top3Date;
             if (Array.isArray(remote.top3)) state.top3 = remote.top3;
             if (Array.isArray(remote.members) && remote.members.length) state.members = remote.members;
+            if (Array.isArray(remote.activityLog)) state.activityLog = remote.activityLog;
+            if (Array.isArray(remote.trash)) state.trash = remote.trash;
             isApplyingRemoteUpdate = false;
             ensureTop3ForToday(true);
             render();
@@ -1291,6 +1339,8 @@
             if (typeof remote.top3Date === 'string') state.top3Date = remote.top3Date;
             if (Array.isArray(remote.top3)) state.top3 = remote.top3;
             if (Array.isArray(remote.members) && remote.members.length) state.members = remote.members;
+            if (Array.isArray(remote.activityLog)) state.activityLog = remote.activityLog;
+            if (Array.isArray(remote.trash)) state.trash = remote.trash;
             const didResetTop3 = ensureTop3ForToday(false);
             saveState();
             render();
@@ -1333,6 +1383,162 @@
           el.style.opacity = '0';
           setTimeout(() => el.remove(), 300);
         }, 2600);
+      }
+
+      function showUndoToast(msg, onUndo) {
+        const container = document.getElementById('toastContainer');
+        const el = document.createElement('div');
+        el.className = 'bg-slate-900 text-white px-3.5 py-2 rounded-xl shadow-lg text-xs font-medium flex items-center gap-3 pointer-events-auto transition-opacity duration-300';
+        const span = document.createElement('span');
+        span.textContent = msg;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'px-2 py-0.5 rounded-md bg-indigo-500 hover:bg-indigo-400 text-white font-bold text-[11px] shrink-0 transition';
+        btn.textContent = '復原';
+        btn.addEventListener('click', () => {
+          onUndo();
+          el.remove();
+        });
+        el.appendChild(span);
+        el.appendChild(btn);
+        container.appendChild(el);
+        setTimeout(() => {
+          if (!el.isConnected) return;
+          el.style.opacity = '0';
+          setTimeout(() => el.remove(), 300);
+        }, 5000);
+      }
+
+      function formatDateTimeShort(ts) {
+        const d = new Date(ts);
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        const dd = String(d.getDate()).padStart(2, '0');
+        const hh = String(d.getHours()).padStart(2, '0');
+        const mi = String(d.getMinutes()).padStart(2, '0');
+        return `${mm}/${dd} ${hh}:${mi}`;
+      }
+
+      function recordActivity(action, ev, detail = '') {
+        if (!Array.isArray(state.activityLog)) state.activityLog = [];
+        state.activityLog.unshift({
+          id: generateId(),
+          at: Date.now(),
+          actor: state.currentUser || '未知',
+          action,
+          title: ev?.title || '',
+          owner: ev?.owner || '',
+          date: ev?.date || '',
+          detail: detail || (ev?.start && ev?.end ? `${ev.date} ${ev.start}-${ev.end}` : (ev?.date || ''))
+        });
+        if (state.activityLog.length > 80) state.activityLog = state.activityLog.slice(0, 80);
+      }
+
+      function moveEventToTrash(ev, actionLabel = 'delete') {
+        if (!ev) return;
+        if (!Array.isArray(state.trash)) state.trash = [];
+        state.trash.unshift({
+          id: generateId(),
+          deletedAt: Date.now(),
+          deletedBy: state.currentUser || '未知',
+          event: JSON.parse(JSON.stringify(ev))
+        });
+        if (state.trash.length > 50) state.trash = state.trash.slice(0, 50);
+        recordActivity(actionLabel, ev);
+      }
+
+      function restoreFromTrash(trashId) {
+        const idx = state.trash.findIndex(x => x.id === trashId);
+        if (idx === -1) return false;
+        const item = state.trash[idx];
+        const ev = JSON.parse(JSON.stringify(item.event));
+        if (state.events.some(e => e.id === ev.id)) ev.id = generateId();
+        state.events.push(ev);
+        state.trash.splice(idx, 1);
+        recordActivity('restore', ev);
+        saveState();
+        render();
+        return true;
+      }
+
+      let activeHistoryTab = 'trash';
+
+      function renderHistoryModal() {
+        document.querySelectorAll('.history-tab-btn').forEach(btn => {
+          const active = btn.dataset.historyTab === activeHistoryTab;
+          btn.className = active
+            ? 'history-tab-btn px-3 py-1 rounded-lg bg-white text-indigo-600 font-semibold shadow-2xs transition'
+            : 'history-tab-btn px-3 py-1 rounded-lg text-slate-600 hover:text-slate-900 transition';
+        });
+        const emptyBtn = document.getElementById('btnEmptyTrash');
+        if (emptyBtn) {
+          emptyBtn.classList.toggle('hidden', activeHistoryTab !== 'trash' || state.trash.length === 0);
+        }
+
+        const body = document.getElementById('historyModalBody');
+        if (!body) return;
+
+        if (activeHistoryTab === 'trash') {
+          if (!state.trash.length) {
+            body.innerHTML = '<div class="text-center py-10 text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">垃圾桶目前是空的，沒有最近刪除的行程</div>';
+            return;
+          }
+          body.innerHTML = state.trash.map(item => {
+            const ev = item.event || {};
+            return `
+              <div class="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 bg-white">
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-2">
+                    <span class="font-bold text-slate-800 truncate">${escapeHtml(ev.title || '(無標題)')}</span>
+                    ${ev.owner ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold shrink-0">原負責人：${escapeHtml(ev.owner)}</span>` : ''}
+                  </div>
+                  <div class="text-[11px] text-slate-500 mt-0.5">
+                    原時間：${escapeHtml(ev.date || '')} ${escapeHtml(ev.start || '')}-${escapeHtml(ev.end || '')}
+                    · 由 <strong class="text-rose-600">${escapeHtml(item.deletedBy || '未知')}</strong> 於 ${formatDateTimeShort(item.deletedAt)} 刪除
+                  </div>
+                </div>
+                <button type="button" data-restore-trash="${item.id}"
+                  class="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold shrink-0 transition">
+                  一鍵還原
+                </button>
+              </div>
+            `;
+          }).join('');
+        } else {
+          if (!state.activityLog.length) {
+            body.innerHTML = '<div class="text-center py-10 text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">目前還沒有操作紀錄</div>';
+            return;
+          }
+          const actionMeta = {
+            create:  { label: '新增', cls: 'bg-emerald-100 text-emerald-700' },
+            update:  { label: '修改', cls: 'bg-sky-100 text-sky-700' },
+            delete:  { label: '刪除', cls: 'bg-rose-100 text-rose-700' },
+            restore: { label: '還原', cls: 'bg-indigo-100 text-indigo-700' },
+            cleanup: { label: '清理', cls: 'bg-amber-100 text-amber-800' }
+          };
+          body.innerHTML = state.activityLog.map(log => {
+            const meta = actionMeta[log.action] || { label: log.action, cls: 'bg-slate-100 text-slate-700' };
+            return `
+              <div class="flex items-start gap-2.5 p-2.5 rounded-xl border border-slate-100 bg-slate-50/60">
+                <span class="px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 mt-0.5 ${meta.cls}">${meta.label}</span>
+                <div class="min-w-0 flex-1">
+                  <div class="text-slate-800">
+                    <strong>${escapeHtml(log.actor)}</strong> ${meta.label}了
+                    <span class="font-semibold">「${escapeHtml(log.title)}」</span>
+                    ${log.owner && log.owner !== log.actor ? `<span class="text-[10px] text-slate-500">（原負責人：${escapeHtml(log.owner)}）</span>` : ''}
+                  </div>
+                  <div class="text-[11px] text-slate-400 mt-0.5">${formatDateTimeShort(log.at)} · ${escapeHtml(log.detail || '')}</div>
+                </div>
+              </div>
+            `;
+          }).join('');
+        }
+      }
+
+      function openHistoryModal(tab = 'trash') {
+        activeHistoryTab = tab;
+        renderHistoryModal();
+        document.getElementById('historyModal').classList.remove('hidden');
+        if (window.lucide) window.lucide.createIcons();
       }
 
       // --- Smart Free Slot Finder ---
@@ -1422,6 +1628,8 @@
             ? 'view-tab px-2.5 py-1.5 rounded-lg bg-white text-indigo-600 font-semibold shadow-sm transition'
             : 'view-tab px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition';
         });
+        const trashDot = document.getElementById('trashBadgeDot');
+        if (trashDot) trashDot.classList.toggle('hidden', !state.trash || state.trash.length === 0);
       }
 
       function renderMiniCal() {
@@ -3280,6 +3488,36 @@
           e.target.value = '';
         });
 
+        const historyModal = document.getElementById('historyModal');
+        document.getElementById('btnHistoryModal').addEventListener('click', () => openHistoryModal('trash'));
+        document.getElementById('btnOpenHistoryFromMenu').addEventListener('click', () => openHistoryModal('log'));
+        document.getElementById('btnCloseHistoryModal').addEventListener('click', () => historyModal.classList.add('hidden'));
+        historyModal.addEventListener('click', (e) => {
+          if (e.target.id === 'historyModal') historyModal.classList.add('hidden');
+        });
+        document.querySelectorAll('.history-tab-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            activeHistoryTab = btn.dataset.historyTab;
+            renderHistoryModal();
+          });
+        });
+        document.getElementById('btnEmptyTrash').addEventListener('click', () => {
+          if (!state.trash.length) return;
+          state.trash = [];
+          saveState();
+          render();
+          renderHistoryModal();
+          showToast('已清空垃圾桶', 'info');
+        });
+        document.getElementById('historyModalBody').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-restore-trash]');
+          if (!btn) return;
+          if (restoreFromTrash(btn.dataset.restoreTrash)) {
+            renderHistoryModal();
+            showToast('已還原該筆行程！', 'success');
+          }
+        });
+
         const cleanupModal = document.getElementById('cleanupModal');
         document.getElementById('btnOpenCleanup').addEventListener('click', openCleanupModal);
         document.getElementById('btnCloseCleanupModal').addEventListener('click', () => cleanupModal.classList.add('hidden'));
@@ -3296,13 +3534,16 @@
           const canRemove = (ev) => !(keepNotes && ev.notes && ev.notes.trim());
           const before = state.events.length;
 
-          if (type === 'past') {
-            state.events = state.events.filter(ev => !(getEventEndDate(ev) < todayStr && canRemove(ev)));
-          } else if (type === 'done') {
-            state.events = state.events.filter(ev => !(ev.completed && canRemove(ev)));
-          } else if (type === 'ics') {
-            state.events = state.events.filter(ev => !(Boolean(ev.icsUid) && canRemove(ev)));
-          }
+          const shouldDel = (ev) => {
+            if (!canRemove(ev)) return false;
+            if (type === 'past') return getEventEndDate(ev) < todayStr;
+            if (type === 'done') return Boolean(ev.completed);
+            if (type === 'ics') return Boolean(ev.icsUid);
+            return false;
+          };
+          const removedList = state.events.filter(shouldDel);
+          state.events = state.events.filter(ev => !shouldDel(ev));
+          removedList.slice(0, 30).forEach(ev => moveEventToTrash(ev, 'cleanup'));
           const removed = before - state.events.length;
           saveState();
           render();
@@ -3315,7 +3556,9 @@
           const keepNotes = document.getElementById('chkKeepNotesOnCleanup').checked;
           const canRemove = (ev) => !(keepNotes && ev.notes && ev.notes.trim());
           const before = state.events.length;
+          const removedList = state.events.filter(ev => getEventEndDate(ev) < cutDate && canRemove(ev));
           state.events = state.events.filter(ev => !(getEventEndDate(ev) < cutDate && canRemove(ev)));
+          removedList.slice(0, 30).forEach(ev => moveEventToTrash(ev, 'cleanup'));
           const removed = before - state.events.length;
           saveState();
           render();
@@ -3718,10 +3961,17 @@
           if (quickDel) {
             e.stopPropagation();
             const targetId = quickDel.dataset.quickDelEv;
-            state.events = state.events.filter(x => x.id !== targetId);
-            saveState();
-            render();
-            showToast('已刪除該筆行程', 'info');
+            const targetEv = state.events.find(x => x.id === targetId);
+            if (targetEv) {
+              moveEventToTrash(targetEv, 'delete');
+              const trashId = state.trash[0]?.id;
+              state.events = state.events.filter(x => x.id !== targetId);
+              saveState();
+              render();
+              showUndoToast(`已刪除「${targetEv.title}」`, () => {
+                if (trashId && restoreFromTrash(trashId)) showToast('已復原該筆行程', 'success');
+              });
+            }
             return;
           }
           // Jot notes directly on event
@@ -4033,6 +4283,7 @@
           if (op.mode === 'resize') {
             if (op.targetEndMins !== op.origEndMins) {
               op.ev.end = minutesToTime(op.targetEndMins);
+              recordActivity('update', op.ev, `調整時間為 ${op.ev.date} ${op.ev.start}-${op.ev.end}`);
               saveState();
               render();
               showToast(`已調整「${op.ev.title}」結束時間至 ${op.ev.end}`, 'success');
@@ -4048,6 +4299,7 @@
               op.ev.start = newStartStr;
               op.ev.end = newEndStr;
               state.selectedDate = op.targetDate;
+              recordActivity('update', op.ev, `改期至 ${op.targetDate} ${newStartStr}-${newEndStr}`);
               saveState();
               render();
               showToast(`已將「${op.ev.title}」移至 ${op.targetDate} ${newStartStr}-${newEndStr}`, 'success');
@@ -4133,6 +4385,7 @@
             const ev = state.events.find(x => x.id === id);
             if (ev) {
               Object.assign(ev, { title, date, endDate, start, end, category, owner, reminder, location, attendees, notes });
+              recordActivity('update', ev);
             }
             // If user selected a repeat mode while editing, create the subsequent occurrences
             if (datesToCreate.length > 1) {
@@ -4160,8 +4413,8 @@
             }
           } else {
             const spanDays = Math.round((parseDateStr(endDate) - parseDateStr(date)) / 86400000);
-            datesToCreate.forEach(dStr => {
-              state.events.push({
+            datesToCreate.forEach((dStr, idx) => {
+              const newEv = {
                 id: generateId(),
                 title,
                 date: dStr,
@@ -4175,7 +4428,9 @@
                 attendees,
                 notes,
                 completed: false
-              });
+              };
+              state.events.push(newEv);
+              if (idx === 0) recordActivity('create', newEv, datesToCreate.length > 1 ? `${dStr} 等共 ${datesToCreate.length} 筆` : '');
             });
             showToast(datesToCreate.length > 1 ? `已建立 ${datesToCreate.length} 筆重複行程` : '已新增行程', 'success');
           }
@@ -4291,11 +4546,18 @@
         document.getElementById('btnDeleteEvent').addEventListener('click', () => {
           const id = document.getElementById('evId').value;
           if (!id) return;
-          state.events = state.events.filter(x => x.id !== id);
-          saveState();
-          closeEventModal();
-          render();
-          showToast('已刪除行程', 'info');
+          const targetEv = state.events.find(x => x.id === id);
+          if (targetEv) {
+            moveEventToTrash(targetEv, 'delete');
+            const trashId = state.trash[0]?.id;
+            state.events = state.events.filter(x => x.id !== id);
+            saveState();
+            closeEventModal();
+            render();
+            showUndoToast(`已刪除「${targetEv.title}」`, () => {
+              if (trashId && restoreFromTrash(trashId)) showToast('已復原該筆行程', 'success');
+            });
+          }
         });
 
         // Meeting Jot Helpers
